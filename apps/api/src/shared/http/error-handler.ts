@@ -2,9 +2,13 @@ import type { ApiErrorResponse } from '@rapid-dispatch/contracts';
 import type { ErrorRequestHandler, RequestHandler, Response } from 'express';
 
 import { AppError } from '../errors/app-error.js';
+import { isTransientConcurrencyError } from '../errors/database-errors.js';
 import type { Logger } from '../logging/logger.js';
 
 export function sendError(res: Response, error: AppError): void {
+  if (error.code === 'ASSIGNMENT_CONTENDED') {
+    res.setHeader('Retry-After', '1');
+  }
   const body: ApiErrorResponse = {
     error: {
       code: error.code,
@@ -56,6 +60,16 @@ function toAppError(error: unknown): AppError {
     // Any other 4xx raised by Express or its body parser, such as a path parameter that is
     // not valid percent-encoding. Its message can quote the raw input, so it is not reused.
     return new AppError(400, 'VALIDATION_ERROR', 'The request could not be read.');
+  }
+  if (isTransientConcurrencyError(error)) {
+    return new AppError(
+      409,
+      'CONFLICT',
+      'The resource is being updated by another request. Please retry.',
+      {
+        retryable: true,
+      },
+    );
   }
   if (isUniqueConstraintError(error)) {
     return new AppError(

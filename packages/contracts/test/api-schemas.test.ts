@@ -100,15 +100,23 @@ describe('route parameter and action schemas', () => {
     ).toBe(true);
   });
 
-  it('requires exactly a UUID ambulanceId to assign', () => {
-    expect(assignBookingRequestSchema.safeParse({}).success).toBe(false);
-    expect(assignBookingRequestSchema.safeParse({ ambulanceId: 'abc' }).success).toBe(false);
-    expect(
-      assignBookingRequestSchema.safeParse({
-        ambulanceId: '7f9c2f61-7a1d-4bb8-9a51-2f5e8f9c1a00',
-        force: true,
-      }).success,
-    ).toBe(false);
+  it('accepts an empty assign body, which requests automatic dispatch', () => {
+    expect(assignBookingRequestSchema.parse({})).toEqual({});
+  });
+
+  it('accepts an explicit UUID ambulanceId for a dispatcher-selected ambulance', () => {
+    const ambulanceId = '7f9c2f61-7a1d-4bb8-9a51-2f5e8f9c1a00';
+    expect(assignBookingRequestSchema.parse({ ambulanceId })).toEqual({ ambulanceId });
+  });
+
+  it.each([
+    ['a non-UUID ambulanceId', { ambulanceId: 'abc' }],
+    ['a null ambulanceId', { ambulanceId: null }],
+    ['an empty ambulanceId', { ambulanceId: '' }],
+    ['extra fields', { ambulanceId: '7f9c2f61-7a1d-4bb8-9a51-2f5e8f9c1a00', force: true }],
+    ['an attempt to choose the ambulance type', { type: 'BLS' }],
+  ])('rejects an assign body with %s', (_label, body) => {
+    expect(assignBookingRequestSchema.safeParse(body).success).toBe(false);
   });
 
   it.each(['EN_ROUTE', 'AT_PICKUP', 'TO_HOSPITAL', 'COMPLETED', 'CANCELLED'])(

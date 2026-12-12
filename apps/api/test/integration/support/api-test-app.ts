@@ -97,7 +97,13 @@ let vehicleSequence = 0;
 /** Inserts an ambulance directly and returns its id. */
 export async function insertAmbulance(
   application: Application,
-  overrides: { type?: 'ALS' | 'BLS'; status?: 'AVAILABLE' | 'BUSY'; vehicleNumber?: string } = {},
+  overrides: {
+    type?: 'ALS' | 'BLS';
+    status?: 'AVAILABLE' | 'BUSY';
+    vehicleNumber?: string;
+    latitude?: number;
+    longitude?: number;
+  } = {},
 ): Promise<string> {
   vehicleSequence += 1;
   const ambulance = await application.prisma.ambulance.create({
@@ -105,8 +111,8 @@ export async function insertAmbulance(
       vehicleNumber: overrides.vehicleNumber ?? `TST${String(vehicleSequence).padStart(5, '0')}`,
       type: overrides.type ?? 'BLS',
       status: overrides.status ?? 'AVAILABLE',
-      latitude: 17.44,
-      longitude: 78.38,
+      latitude: overrides.latitude ?? 17.44,
+      longitude: overrides.longitude ?? 78.38,
     },
   });
   return ambulance.id;

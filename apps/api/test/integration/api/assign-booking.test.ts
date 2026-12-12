@@ -135,7 +135,6 @@ describe('POST /bookings/:id/assign', () => {
   });
 
   it.each([
-    ['a missing ambulanceId', {}],
     ['an ambulanceId that is not a UUID', { ambulanceId: 'ALS-01' }],
     ['extra fields', { ambulanceId: UNKNOWN_ID, force: true }],
   ])('returns 400 for %s', async (_label, body) => {

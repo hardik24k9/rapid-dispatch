@@ -34,7 +34,7 @@ function stubServices(overrides: Partial<Record<string, () => Promise<never>>> =
       getBooking: overrides['getBooking'] ?? unexpected,
       updateStatus: overrides['updateStatus'] ?? unexpected,
     },
-    assignments: { assignAmbulance: overrides['assignAmbulance'] ?? unexpected },
+    dispatch: { assign: overrides['assign'] ?? unexpected },
     ambulances: { listAmbulances: overrides['listAmbulances'] ?? unexpected },
   } as unknown as AppServices;
 }
@@ -158,13 +158,37 @@ describe('error responses', () => {
       code: 'P2002',
     });
     const { app } = buildApp({
-      services: stubServices({ assignAmbulance: fail(uniqueViolation) }),
+      services: stubServices({ assign: fail(uniqueViolation) }),
     });
     const response = await request(app)
       .post(`/bookings/${BOOKING_ID}/assign`)
       .send({ ambulanceId: BOOKING_ID })
       .expect(409);
     expect(errorOf(response).code).toBe('CONFLICT');
+  });
+
+  it('maps a transient lock or serialization failure to a retryable 409 CONFLICT', async () => {
+    const lockTimeout = Object.assign(new Error('canceling statement due to lock timeout'), {
+      name: 'PrismaClientKnownRequestError',
+      code: 'P2010',
+      meta: { driverAdapterError: { cause: { originalCode: '55P03' } } },
+    });
+    const { app } = buildApp({ services: stubServices({ updateStatus: fail(lockTimeout) }) });
+    const response = await request(app)
+      .patch(`/bookings/${BOOKING_ID}/status`)
+      .send({ status: 'CANCELLED' })
+      .expect(409);
+    expect(errorOf(response)).toMatchObject({ code: 'CONFLICT', details: { retryable: true } });
+  });
+
+  it('adds Retry-After to ASSIGNMENT_CONTENDED responses', async () => {
+    const contended = new AppError(409, 'ASSIGNMENT_CONTENDED', 'Please retry.', {
+      retryable: true,
+    });
+    const { app } = buildApp({ services: stubServices({ assign: fail(contended) }) });
+    const response = await request(app).post(`/bookings/${BOOKING_ID}/assign`).expect(409);
+    expect(response.headers['retry-after']).toBe('1');
+    expect(errorOf(response).code).toBe('ASSIGNMENT_CONTENDED');
   });
 
   it('hides unexpected errors behind a generic 500 and logs them without patient data', async () => {

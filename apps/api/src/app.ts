@@ -12,7 +12,7 @@ import { createAmbulanceRouter } from './modules/ambulances/ambulance-routes.js'
 import type { AmbulanceService } from './modules/ambulances/ambulance-service.js';
 import type { BookingService } from './modules/bookings/application/booking-service.js';
 import { createBookingRouter } from './modules/bookings/http/booking-routes.js';
-import type { AssignmentService } from './modules/dispatch/application/assignment-service.js';
+import type { DispatchService } from './modules/dispatch/application/dispatch-service.js';
 import { createAssignmentRouter } from './modules/dispatch/http/assignment-routes.js';
 import { AppError } from './shared/errors/app-error.js';
 import {
@@ -31,7 +31,7 @@ export type HttpConfig = Pick<
 
 export interface AppServices {
   bookings: BookingService;
-  assignments: AssignmentService;
+  dispatch: DispatchService;
   ambulances: AmbulanceService;
 }
 
@@ -104,7 +104,7 @@ export function createApp({ config, logger, services }: AppDependencies): Expres
   app.use(express.json({ limit: REQUEST_BODY_LIMIT, strict: true }));
 
   app.use('/bookings', createBookingRouter(services.bookings));
-  app.use('/bookings', createAssignmentRouter(services.assignments));
+  app.use('/bookings', createAssignmentRouter(services.dispatch));
   app.use('/ambulances', createAmbulanceRouter(services.ambulances));
 
   app.use(routeNotFoundHandler);

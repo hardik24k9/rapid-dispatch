@@ -1,5 +1,7 @@
 import { pino, type DestinationStream, type Logger, type LevelWithSilent } from 'pino';
 
+import { driverErrorCause, type DriverErrorCause } from '../errors/database-errors.js';
+
 export type { Logger };
 
 /**
@@ -75,20 +77,6 @@ function isDatabaseError(name: string, code: string | undefined): boolean {
     name === 'DatabaseError' ||
     (code !== undefined && /^P\d{4}$/.test(code))
   );
-}
-
-interface DriverErrorCause {
-  originalCode?: unknown;
-  originalMessage?: unknown;
-  constraint?: unknown;
-}
-
-function driverErrorCause(meta: unknown): DriverErrorCause | undefined {
-  if (typeof meta !== 'object' || meta === null) {
-    return undefined;
-  }
-  const cause = (meta as { driverAdapterError?: { cause?: unknown } }).driverAdapterError?.cause;
-  return typeof cause === 'object' && cause !== null ? cause : undefined;
 }
 
 /**

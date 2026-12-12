@@ -81,10 +81,17 @@ export const bookingIdParamsSchema = z.strictObject({ id: uuidSchema });
 export type BookingIdParams = z.infer<typeof bookingIdParamsSchema>;
 
 /**
- * POST /bookings/:id/assign. The dispatcher names the ambulance explicitly.
- * Automatic selection is a separate, later capability.
+ * POST /bookings/:id/assign.
+ *
+ * - Without `ambulanceId` (empty body or `{}`): automatic dispatch picks the nearest eligible
+ *   AVAILABLE ambulance; CRITICAL bookings get the nearest ALS whenever one is available.
+ * - With `ambulanceId`: the dispatcher's choice is used, subject to the same safety rules
+ *   (the ambulance must be AVAILABLE, and a CRITICAL booking cannot be given a BLS ambulance
+ *   while any ALS ambulance is AVAILABLE).
+ *
+ * Requests that already send `ambulanceId` behave as before, apart from that ALS rule.
  */
-export const assignBookingRequestSchema = z.strictObject({ ambulanceId: uuidSchema });
+export const assignBookingRequestSchema = z.strictObject({ ambulanceId: uuidSchema.optional() });
 export type AssignBookingRequest = z.infer<typeof assignBookingRequestSchema>;
 
 /** PATCH /bookings/:id/status. ASSIGNED is not accepted here; use the assign endpoint. */

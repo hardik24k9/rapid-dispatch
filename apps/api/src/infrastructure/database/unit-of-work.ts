@@ -5,6 +5,11 @@ export type DatabaseClient = PrismaClient | Prisma.TransactionClient;
 
 export interface TransactionOptions {
   isolationLevel?: Prisma.TransactionIsolationLevel;
+  /**
+   * Longest time any statement in the transaction may wait for a row lock before failing
+   * with lock_not_available (55P03). Keeps lock waits short and bounded.
+   */
+  lockTimeoutMs?: number;
 }
 
 /**
@@ -24,9 +29,19 @@ export function createPrismaUnitOfWork<R>(
   return {
     repositories: createRepositories(prisma),
     run: (work, options) =>
-      prisma.$transaction((transaction) => work(createRepositories(transaction)), {
-        isolationLevel: options?.isolationLevel ?? 'ReadCommitted',
-        timeout: 10_000,
-      }),
+      prisma.$transaction(
+        async (transaction) => {
+          if (options?.lockTimeoutMs !== undefined) {
+            // set_config(..., true) is SET LOCAL: it ends with this transaction.
+            const timeout = `${String(Math.max(1, Math.round(options.lockTimeoutMs)))}ms`;
+            await transaction.$queryRaw`SELECT set_config('lock_timeout', ${timeout}, true)`;
+          }
+          return work(createRepositories(transaction));
+        },
+        {
+          isolationLevel: options?.isolationLevel ?? 'ReadCommitted',
+          timeout: 10_000,
+        },
+      ),
   };
 }

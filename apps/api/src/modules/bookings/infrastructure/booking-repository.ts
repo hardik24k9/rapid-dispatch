@@ -36,9 +36,25 @@ export interface BookingTransitionData {
   cancelledAt?: Date;
 }
 
+/** The fields assignment and status changes need, read while holding the booking's row lock. */
+export interface LockedBooking {
+  id: string;
+  status: BookingStatus;
+  priority: BookingPriority;
+  ambulanceId: string | null;
+  pickupLatitude: number;
+  pickupLongitude: number;
+}
+
 export interface BookingRepository {
   create(input: CreateBookingRequest, now: Date): Promise<BookingRecord>;
   findById(id: string): Promise<BookingRecord | null>;
+  /**
+   * Locks the booking row (SELECT ... FOR UPDATE) for the rest of the transaction, waiting at
+   * most the transaction's lock_timeout. Every assignment and status change takes this lock
+   * first, before any ambulance lock. Returns null when the booking does not exist.
+   */
+  lockForUpdate(id: string): Promise<LockedBooking | null>;
   findDetailById(id: string): Promise<BookingDetailRecord | null>;
   /** One page ordered by priority (CRITICAL first), then oldest first, then id. */
   list(filter: BookingListFilter, offset: number, limit: number): Promise<BookingPage>;
@@ -90,6 +106,20 @@ export function createBookingRepository(db: DatabaseClient): BookingRepository {
       }),
 
     findById: (id) => db.booking.findUnique({ where: { id }, include: withAmbulance }),
+
+    lockForUpdate: async (id) => {
+      const rows = await db.$queryRaw<LockedBooking[]>`
+        SELECT id,
+               status,
+               priority,
+               ambulance_id AS "ambulanceId",
+               pickup_latitude AS "pickupLatitude",
+               pickup_longitude AS "pickupLongitude"
+          FROM booking
+         WHERE id = ${id}::uuid
+           FOR UPDATE`;
+      return rows[0] ?? null;
+    },
 
     findDetailById: (id) =>
       db.booking.findUnique({

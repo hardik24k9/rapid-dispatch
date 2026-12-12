@@ -33,10 +33,16 @@ export function buildPaginationMeta(page: number, limit: number, total: number):
   return { page, limit, total, totalPages: Math.ceil(total / limit) };
 }
 
+export interface BookingServiceOptions {
+  /** Longest a status change may wait for the booking or ambulance row lock. */
+  lockTimeoutMs: number;
+}
+
 export class BookingService {
   constructor(
     private readonly unitOfWork: UnitOfWork<Repositories>,
     private readonly clock: Clock,
+    private readonly options: BookingServiceOptions = { lockTimeoutMs: 2_000 },
   ) {}
 
   /** Creates a REQUESTED booking and its initial NULL -> REQUESTED history entry together. */
@@ -71,44 +77,49 @@ export class BookingService {
 
   /**
    * Applies a status change allowed by the booking lifecycle. Completion and cancellation
-   * release the assigned ambulance. The booking, ambulance and history change together.
+   * release the assigned ambulance. The booking row is locked first and the ambulance second,
+   * the same order assignment uses, and booking, ambulance and history change together.
    */
   updateStatus(id: string, target: StatusUpdateTarget): Promise<BookingDetailRecord> {
     const now = this.clock.now();
-    return this.unitOfWork.run(async ({ bookings, ambulances }) => {
-      const booking = await bookings.findById(id);
-      if (booking === null) {
-        throw bookingNotFound();
-      }
-      if (!canApplyStatusUpdate(booking.status, target)) {
-        throw new AppError(
-          409,
-          'INVALID_STATUS_TRANSITION',
-          `A booking cannot move from ${booking.status} to ${target}.`,
-          {
-            currentStatus: booking.status,
-            requestedStatus: target,
-            allowedStatuses: getStatusUpdateOptions(booking.status),
-          },
-        );
-      }
+    return this.unitOfWork.run(
+      async ({ bookings, ambulances }) => {
+        const booking = await bookings.lockForUpdate(id);
+        if (booking === null) {
+          throw bookingNotFound();
+        }
+        if (!canApplyStatusUpdate(booking.status, target)) {
+          throw new AppError(
+            409,
+            'INVALID_STATUS_TRANSITION',
+            `A booking cannot move from ${booking.status} to ${target}.`,
+            {
+              currentStatus: booking.status,
+              requestedStatus: target,
+              allowedStatuses: getStatusUpdateOptions(booking.status),
+            },
+          );
+        }
 
-      const data: BookingTransitionData = {
-        status: target,
-        ...(target === 'COMPLETED' ? { completedAt: now } : {}),
-        ...(target === 'CANCELLED' ? { cancelledAt: now } : {}),
-      };
-      const changed = await bookings.transition(id, booking.status, data, now);
-      if (!changed) {
-        throw concurrentChange();
-      }
+        const data: BookingTransitionData = {
+          status: target,
+          ...(target === 'COMPLETED' ? { completedAt: now } : {}),
+          ...(target === 'CANCELLED' ? { cancelledAt: now } : {}),
+        };
+        // Still conditional, as a second safeguard behind the row lock.
+        const changed = await bookings.transition(id, booking.status, data, now);
+        if (!changed) {
+          throw concurrentChange();
+        }
 
-      if ((target === 'COMPLETED' || target === 'CANCELLED') && booking.ambulanceId !== null) {
-        await ambulances.markAvailable(booking.ambulanceId, now);
-      }
-      await bookings.appendHistory(id, booking.status, target, now);
-      return requireDetail(await bookings.findDetailById(id));
-    });
+        if ((target === 'COMPLETED' || target === 'CANCELLED') && booking.ambulanceId !== null) {
+          await ambulances.markAvailable(booking.ambulanceId, now);
+        }
+        await bookings.appendHistory(id, booking.status, target, now);
+        return requireDetail(await bookings.findDetailById(id));
+      },
+      { lockTimeoutMs: this.options.lockTimeoutMs },
+    );
   }
 }
 

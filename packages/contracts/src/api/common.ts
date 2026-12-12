@@ -10,6 +10,12 @@ export const API_ERROR_CODES = [
   'AMBULANCE_NOT_FOUND',
   'BOOKING_NOT_ASSIGNABLE',
   'AMBULANCE_NOT_AVAILABLE',
+  /** Automatic dispatch found no AVAILABLE ambulance. Retry once one is released. */
+  'NO_AMBULANCE_AVAILABLE',
+  /** A suitable ambulance or the booking is briefly locked by another request. Safe to retry. */
+  'ASSIGNMENT_CONTENDED',
+  /** A CRITICAL booking was manually given a BLS ambulance while an ALS ambulance is AVAILABLE. */
+  'ALS_REQUIRED',
   'INVALID_STATUS_TRANSITION',
   'CONFLICT',
   'RATE_LIMITED',

@@ -12,7 +12,11 @@ import {
 } from './infrastructure/database/unit-of-work.js';
 import { AmbulanceService } from './modules/ambulances/ambulance-service.js';
 import { BookingService } from './modules/bookings/application/booking-service.js';
-import { AssignmentService } from './modules/dispatch/application/assignment-service.js';
+import {
+  DEFAULT_DISPATCH_OPTIONS,
+  DispatchService,
+  type DispatchOptions,
+} from './modules/dispatch/application/dispatch-service.js';
 import { systemClock, type Clock } from './shared/clock.js';
 import { createLogger, type Logger } from './shared/logging/logger.js';
 
@@ -21,6 +25,8 @@ export interface ApplicationOptions {
   logDestination?: DestinationStream;
   /** Replaces how repositories are built. Used by tests to inject failures. */
   createRepositories?: (db: DatabaseClient) => Repositories;
+  /** Overrides retry and lock-wait settings for assignment. Used by tests. */
+  dispatch?: Partial<DispatchOptions>;
 }
 
 export interface Application {
@@ -47,8 +53,10 @@ export function createApplication(
     config,
     logger,
     services: {
-      bookings: new BookingService(unitOfWork, clock),
-      assignments: new AssignmentService(unitOfWork, clock),
+      bookings: new BookingService(unitOfWork, clock, {
+        lockTimeoutMs: options.dispatch?.lockTimeoutMs ?? DEFAULT_DISPATCH_OPTIONS.lockTimeoutMs,
+      }),
+      dispatch: new DispatchService(unitOfWork, clock, options.dispatch),
       ambulances: new AmbulanceService(unitOfWork),
     },
   });
