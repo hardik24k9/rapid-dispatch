@@ -60,6 +60,7 @@ function buildApp(options: { services?: AppServices; config?: Partial<HttpConfig
     },
     logger: createLogger('info', destination),
     services: options.services ?? stubServices(),
+    readiness: { isReady: () => Promise.resolve(true) },
   });
   return { app, logs };
 }

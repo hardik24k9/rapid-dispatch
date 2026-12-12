@@ -1,17 +1,27 @@
-# Never send secrets, VCS data or local build output into image build contexts
+# Image build contexts must never contain secrets, VCS data or local build output.
+# The Dockerfiles copy only the paths they need; this list is a second safeguard.
+
 .git
 .gitignore
+
+# Local environment files, at any depth. The example holds no secrets and may be sent.
 .env
 .env.*
+**/.env
+**/.env.*
 !.env.example
 
+# Dependencies and generated output (rebuilt inside the images)
 **/node_modules
 **/dist
 **/coverage
 **/.vite
 **/*.tsbuildinfo
+**/src/generated/prisma
 **/*.log
 
+# Review artefacts and editor files
+*.patch
 .DS_Store
 .idea
 .vscode

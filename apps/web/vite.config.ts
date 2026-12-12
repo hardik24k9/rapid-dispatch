@@ -2,42 +2,26 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defaultClientConditions, defaultServerConditions, defineConfig } from 'vite';
 
+import {
+  DEV_SERVER_SECURITY_HEADERS,
+  PREVIEW_SECURITY_HEADERS,
+  resolveApiProxyTarget,
+  rewriteApiPath,
+} from './server-config';
+
 /**
  * The API listens on loopback only and has no authentication. The dashboard calls it through
- * this same-origin `/api` proxy, so the browser never needs CORS and no API address is built in.
+ * this same-origin `/api` proxy, so the browser never needs CORS. The target is the API's
+ * loopback-published port (Compose or `npm run dev`); set API_PROXY_TARGET to use another
+ * loopback port, for example http://127.0.0.1:13000 for the isolated Docker smoke-test stack.
  */
-const API_PROXY_TARGET = process.env['API_PROXY_TARGET'] ?? 'http://127.0.0.1:3000';
-
 const apiProxy = {
   '/api': {
-    target: API_PROXY_TARGET,
+    target: resolveApiProxyTarget(process.env['API_PROXY_TARGET']),
     changeOrigin: true,
-    rewrite: (path: string) => path.replace(/^\/api(?=\/|$)/, '') || '/',
+    rewrite: rewriteApiPath,
   },
 };
-
-const securityHeaders = {
-  'X-Content-Type-Options': 'nosniff',
-  'X-Frame-Options': 'DENY',
-  'Referrer-Policy': 'no-referrer',
-};
-
-/**
- * Applied to the production preview only. The development server needs inline scripts for hot
- * reloading, so it gets the other headers but not this policy.
- */
-const contentSecurityPolicy = [
-  "default-src 'self'",
-  "script-src 'self'",
-  "style-src 'self'",
-  "img-src 'self' data:",
-  "font-src 'self'",
-  "connect-src 'self'",
-  "object-src 'none'",
-  "base-uri 'none'",
-  "form-action 'self'",
-  "frame-ancestors 'none'",
-].join('; ');
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
@@ -55,14 +39,14 @@ export default defineConfig({
     port: 5173,
     strictPort: true,
     proxy: apiProxy,
-    headers: securityHeaders,
+    headers: { ...DEV_SERVER_SECURITY_HEADERS },
   },
   preview: {
     host: '127.0.0.1',
     port: 4173,
     strictPort: true,
     proxy: apiProxy,
-    headers: { ...securityHeaders, 'Content-Security-Policy': contentSecurityPolicy },
+    headers: { ...PREVIEW_SECURITY_HEADERS },
   },
   build: {
     sourcemap: false,

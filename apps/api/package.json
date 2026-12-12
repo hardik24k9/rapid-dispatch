@@ -6,6 +6,8 @@
   "type": "module",
   "scripts": {
     "dev": "tsx watch --conditions=source src/server.ts",
+    "build": "prisma generate && tsc -p tsconfig.build.json",
+    "start": "node dist/server.js",
     "typecheck": "prisma generate && tsc -p tsconfig.json",
     "db:validate": "prisma validate",
     "db:generate": "prisma generate",

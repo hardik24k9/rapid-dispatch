@@ -1,9 +1,32 @@
 name: rapid-dispatch
 
+# Backend stack: `docker compose up --build`
+#
+#   API         http://127.0.0.1:3000
+#   PostgreSQL  127.0.0.1:5432
+#
+# The dashboard is not containerised. Run it on the host with Vite (`npm run dev -w
+# @rapid-dispatch/web`, http://127.0.0.1:5173); its /api proxy reaches the API through the
+# loopback port published below.
+#
+# Every published port is bound to 127.0.0.1 only. The API has no authentication and must not
+# be reachable from other machines. Host ports can be changed with POSTGRES_PORT and
+# API_HOST_PORT. Credentials are local-development defaults for synthetic data only; override
+# them in .env.
+
+x-database-url: &database-url postgresql://${POSTGRES_USER:-rapid_dispatch}:${POSTGRES_PASSWORD:-change-me-local-only}@db:5432/${POSTGRES_DB:-rapid_dispatch}
+
+x-hardening: &hardening
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+
 services:
   db:
     image: postgres:17-alpine
     restart: unless-stopped
+    stop_grace_period: 30s
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-rapid_dispatch}
       # Local development default for synthetic data only. Override in .env.
@@ -23,6 +46,66 @@ services:
       timeout: 5s
       retries: 10
       start_period: 10s
+    networks:
+      - backend
+
+  # One-shot job: applies committed migrations, then the idempotent seed. The API starts only
+  # after it exits successfully; the API itself never migrates.
+  migrate:
+    <<: *hardening
+    build:
+      context: .
+      dockerfile: docker/api/Dockerfile
+      target: migrate
+    restart: 'no'
+    environment:
+      DATABASE_URL: *database-url
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - backend
+
+  api:
+    <<: *hardening
+    build:
+      context: .
+      dockerfile: docker/api/Dockerfile
+      target: runtime
+    restart: unless-stopped
+    # Long enough for HTTP requests and queued notifications to drain (queue limit: 5 s).
+    stop_grace_period: 20s
+    read_only: true
+    tmpfs:
+      - /tmp
+    environment:
+      NODE_ENV: production
+      LOG_LEVEL: info
+      # Container mode: the only way the API accepts a non-loopback bind address (0.0.0.0),
+      # and only inside a container. The host port below is still bound to 127.0.0.1.
+      API_CONTAINER_MODE: 'true'
+      API_HOST: 0.0.0.0
+      API_PORT: '3000'
+      DATABASE_URL: *database-url
+      # Fixed allowlist: the host-run Vite dev server only. The dashboard normally calls the
+      # API through Vite's same-origin /api proxy (dev and preview), which needs no CORS.
+      CORS_ORIGIN: http://127.0.0.1:5173,http://localhost:5173
+      QUEUE_PROVIDER: in-memory
+    expose:
+      - '3000'
+    ports:
+      - '127.0.0.1:${API_HOST_PORT:-3000}:3000'
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:3000/health']
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 15s
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     networks:
       - backend
 

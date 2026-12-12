@@ -10,6 +10,7 @@ import {
   createPrismaUnitOfWork,
   type DatabaseClient,
 } from './infrastructure/database/unit-of-work.js';
+import { createDatabaseReadinessCheck, type ReadinessCheck } from './health/readiness.js';
 import { createQueueProvider } from './infrastructure/queue/create-queue-provider.js';
 import type { InMemoryQueueOptions } from './infrastructure/queue/in-memory-queue-provider.js';
 import { createPostCommitPublisher } from './infrastructure/queue/post-commit-publisher.js';
@@ -40,6 +41,8 @@ export interface ApplicationOptions {
   queue?: Partial<InMemoryQueueOptions>;
   /** Replaces the development notification provider. Used by tests. */
   notificationProvider?: NotificationProvider;
+  /** Overrides the readiness check's wait for the database. Used by tests. */
+  readinessTimeoutMs?: number;
 }
 
 export interface Application {
@@ -82,10 +85,16 @@ export function createApplication(
     options.createRepositories ?? createRepositories,
   );
   const events = createPostCommitPublisher(queue, logger);
+  const readiness: ReadinessCheck = createDatabaseReadinessCheck(
+    { ping: () => prisma.$queryRaw`SELECT 1` },
+    logger,
+    options.readinessTimeoutMs,
+  );
 
   const app = createApp({
     config,
     logger,
+    readiness,
     services: {
       bookings: new BookingService(unitOfWork, clock, events, {
         lockTimeoutMs: options.dispatch?.lockTimeoutMs ?? DEFAULT_DISPATCH_OPTIONS.lockTimeoutMs,

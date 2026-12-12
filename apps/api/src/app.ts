@@ -8,6 +8,8 @@ import helmet from 'helmet';
 import { pinoHttp, type HttpLogger } from 'pino-http';
 
 import type { AppConfig } from './config/env.js';
+import { createHealthRouter } from './health/health-routes.js';
+import type { ReadinessCheck } from './health/readiness.js';
 import { createAmbulanceRouter } from './modules/ambulances/ambulance-routes.js';
 import type { AmbulanceService } from './modules/ambulances/ambulance-service.js';
 import type { BookingService } from './modules/bookings/application/booking-service.js';
@@ -39,11 +41,16 @@ export interface AppDependencies {
   config: HttpConfig;
   logger: Logger;
   services: AppServices;
+  /** Backs GET /health. */
+  readiness: ReadinessCheck;
 }
+
+/** Operational endpoint. Not one of the business routes, and not rate limited. */
+export const HEALTH_PATH = '/health';
 
 const WRITE_METHODS: ReadonlySet<string> = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
-export function createApp({ config, logger, services }: AppDependencies): Express {
+export function createApp({ config, logger, services, readiness }: AppDependencies): Express {
   const app = express();
   app.disable('x-powered-by');
   app.set('query parser', 'simple');
@@ -63,6 +70,9 @@ export function createApp({ config, logger, services }: AppDependencies): Expres
       },
     }),
   );
+  // Registered before CORS and the rate limiters: orchestrator probes every few seconds must
+  // neither be throttled nor use up the dashboard's request allowance.
+  app.use(HEALTH_PATH, createHealthRouter(readiness));
   app.use(
     cors({
       origin: config.CORS_ORIGIN,
@@ -138,6 +148,8 @@ function createRequestLogger(logger: Logger): HttpLogger {
     },
     // Errors are logged once, safely, by the error handler.
     customAttributeKeys: { err: 'requestError' },
+    // Health probes arrive every few seconds; a failing probe is logged by the readiness check.
+    autoLogging: { ignore: (req: IncomingMessage) => req.url === HEALTH_PATH },
     wrapSerializers: false,
   });
 }
