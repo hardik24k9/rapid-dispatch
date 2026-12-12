@@ -1,0 +1,17 @@
+# Never send secrets, VCS data or local build output into image build contexts
+.git
+.gitignore
+.env
+.env.*
+!.env.example
+
+**/node_modules
+**/dist
+**/coverage
+**/.vite
+**/*.tsbuildinfo
+**/*.log
+
+.DS_Store
+.idea
+.vscode

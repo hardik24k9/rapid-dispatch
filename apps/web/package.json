@@ -1,0 +1,7 @@
+{
+  "name": "@rapid-dispatch/web",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Dispatcher dashboard.",
+  "type": "module"
+}

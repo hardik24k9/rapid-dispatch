@@ -1,0 +1,7 @@
+{
+  "name": "@rapid-dispatch/api",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Express API, database access and notification consumer.",
+  "type": "module"
+}

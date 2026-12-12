@@ -1,0 +1,5 @@
+package-lock.json
+**/dist/
+**/coverage/
+**/.vite/
+apps/api/prisma/migrations/
