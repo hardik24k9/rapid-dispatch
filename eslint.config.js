@@ -5,7 +5,13 @@ import reactHooks from 'eslint-plugin-react-hooks';
 import tseslint from 'typescript-eslint';
 
 export default defineConfig(
-  globalIgnores(['**/node_modules/', '**/dist/', '**/coverage/', '**/.vite/']),
+  globalIgnores([
+    '**/node_modules/',
+    '**/dist/',
+    '**/coverage/',
+    '**/.vite/',
+    '**/src/generated/prisma/',
+  ]),
 
   eslint.configs.recommended,
   tseslint.configs.strictTypeChecked,

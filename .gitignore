@@ -7,6 +7,9 @@ coverage/
 .vite/
 *.tsbuildinfo
 
+# Generated Prisma Client (recreated by `prisma generate`)
+**/src/generated/prisma/
+
 # Environment files (only the example is committed)
 .env
 .env.*

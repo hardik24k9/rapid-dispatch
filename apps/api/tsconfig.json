@@ -3,8 +3,9 @@
   "compilerOptions": {
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
+    "customConditions": ["source"],
     "types": ["node"],
     "noEmit": true
   },
-  "include": ["src", "test", "prisma"]
+  "include": ["src", "test", "prisma", "prisma.config.ts", "vitest.config.ts"]
 }

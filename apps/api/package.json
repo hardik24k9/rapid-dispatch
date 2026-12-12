@@ -3,5 +3,28 @@
   "version": "0.0.0",
   "private": true,
   "description": "Express API, database access and notification consumer.",
-  "type": "module"
+  "type": "module",
+  "scripts": {
+    "typecheck": "prisma generate && tsc -p tsconfig.json",
+    "db:validate": "prisma validate",
+    "db:generate": "prisma generate",
+    "db:migrate:dev": "prisma migrate dev",
+    "db:migrate:deploy": "prisma migrate deploy",
+    "db:migrate:status": "prisma migrate status",
+    "db:seed": "prisma db seed",
+    "test:integration": "vitest run"
+  },
+  "dependencies": {
+    "@prisma/adapter-pg": "7.10.1",
+    "@prisma/client": "7.10.1",
+    "@rapid-dispatch/contracts": "0.0.0",
+    "pg": "8.23.1"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.8",
+    "@types/pg": "8.16.0",
+    "prisma": "7.10.1",
+    "tsx": "4.23.15",
+    "vitest": "5.1.2"
+  }
 }

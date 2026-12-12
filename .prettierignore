@@ -3,3 +3,4 @@ package-lock.json
 **/coverage/
 **/.vite/
 apps/api/prisma/migrations/
+**/src/generated/prisma/

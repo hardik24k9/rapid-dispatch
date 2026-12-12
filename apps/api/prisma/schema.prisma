@@ -1,0 +1,108 @@
+// Database schema for RapidDispatch.
+//
+// Constraints that Prisma's schema language cannot express (CHECK constraints and
+// partial unique indexes) are added as reviewed SQL in the migrations. See
+// prisma/migrations/*/migration.sql and the comments next to each constraint.
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum AmbulanceType {
+  BLS
+  ALS
+
+  @@map("ambulance_type")
+}
+
+enum AmbulanceStatus {
+  AVAILABLE
+  BUSY
+
+  @@map("ambulance_status")
+}
+
+/// Declared highest priority first: PostgreSQL sorts enum values in declaration order.
+enum BookingPriority {
+  CRITICAL
+  URGENT
+  NORMAL
+
+  @@map("booking_priority")
+}
+
+enum BookingStatus {
+  REQUESTED
+  ASSIGNED
+  EN_ROUTE
+  AT_PICKUP
+  TO_HOSPITAL
+  COMPLETED
+  CANCELLED
+
+  @@map("booking_status")
+}
+
+model Ambulance {
+  id            String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  /// Primary vehicle identifier. Stored trimmed and upper-case (enforced by a CHECK constraint).
+  vehicleNumber String          @unique @map("vehicle_number") @db.VarChar(32)
+  callSign      String?         @unique @map("call_sign") @db.VarChar(32)
+  type          AmbulanceType
+  status        AmbulanceStatus @default(AVAILABLE)
+  latitude      Float
+  longitude     Float
+  createdAt     DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  bookings Booking[]
+
+  @@map("ambulance")
+}
+
+model Booking {
+  id                  String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  patientName         String          @map("patient_name") @db.VarChar(100)
+  patientPhone        String          @map("patient_phone") @db.VarChar(20)
+  pickupLatitude      Float           @map("pickup_latitude")
+  pickupLongitude     Float           @map("pickup_longitude")
+  destinationHospital String          @map("destination_hospital") @db.VarChar(150)
+  priority            BookingPriority
+  status              BookingStatus   @default(REQUESTED)
+  /// Kept after completion or cancellation so the booking's history stays intact.
+  ambulanceId         String?         @map("ambulance_id") @db.Uuid
+  assignedAt          DateTime?       @map("assigned_at") @db.Timestamptz(3)
+  completedAt         DateTime?       @map("completed_at") @db.Timestamptz(3)
+  cancelledAt         DateTime?       @map("cancelled_at") @db.Timestamptz(3)
+  createdAt           DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  ambulance     Ambulance?             @relation(fields: [ambulanceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  statusHistory BookingStatusHistory[]
+
+  /// Supports the dispatcher list: optional status filter, ordered by priority, age and id.
+  @@index([status, priority, createdAt, id], map: "booking_status_priority_created_at_id_idx")
+  @@index([ambulanceId], map: "booking_ambulance_id_idx")
+  @@map("booking")
+}
+
+model BookingStatusHistory {
+  id         String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  bookingId  String         @map("booking_id") @db.Uuid
+  /// NULL only for the initial entry, which must be NULL -> REQUESTED.
+  fromStatus BookingStatus? @map("from_status")
+  toStatus   BookingStatus  @map("to_status")
+  changedAt  DateTime       @default(now()) @map("changed_at") @db.Timestamptz(3)
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([bookingId, changedAt], map: "booking_status_history_booking_id_changed_at_idx")
+  @@map("booking_status_history")
+}
