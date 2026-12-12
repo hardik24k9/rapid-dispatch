@@ -11,6 +11,7 @@ import { useId, useState, type ReactNode, type SyntheticEvent } from 'react';
 import { Alert } from '../../../components/ui/Alert';
 import { Button } from '../../../components/ui/Button';
 import { cx } from '../../../components/ui/cx';
+import { AlertIcon } from '../../../components/ui/icons';
 import { Spinner } from '../../../components/ui/Spinner';
 import { useApiClient } from '../../../lib/api/api-context';
 import { describeApiError, isApiError } from '../../../lib/api/errors';
@@ -23,7 +24,7 @@ import {
   type BookingFormField,
   type BookingFormValues,
 } from '../booking-form';
-import { PRIORITY_LABELS, shortReference } from '../booking-presentation';
+import { PRIORITY_ACCENTS, PRIORITY_LABELS, shortReference } from '../booking-presentation';
 
 type Feedback =
   { kind: 'success'; booking: BookingDetailResponse } | { kind: 'error'; message: string } | null;
@@ -114,11 +115,11 @@ export function BookingForm({ onCreated, onView }: BookingFormProps) {
       onSubmit={(event) => {
         void onSubmit(event);
       }}
-      className="space-y-4"
+      className="space-y-4 lg:space-y-3.5"
     >
-      <p id={`${idPrefix}-intro`} className="text-sm text-slate-600">
-        New bookings start as <strong>Requested</strong>. Assign an ambulance from the booking
-        details.
+      <p id={`${idPrefix}-intro`} className="text-sm text-fg-muted">
+        All fields are required. Bookings stay{' '}
+        <strong className="font-semibold text-fg">Requested</strong> until an ambulance is assigned.
       </p>
 
       <TextField
@@ -146,12 +147,12 @@ export function BookingForm({ onCreated, onView }: BookingFormProps) {
           update('patientPhone', value);
         }}
       />
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 gap-3 min-[22rem]:grid-cols-2">
         <TextField
           id={fieldId('pickupLatitude')}
           label="Pickup latitude"
           inputMode="decimal"
-          placeholder="17.4375"
+          placeholder="e.g. 17.4375"
           value={values.pickupLatitude}
           error={errors.pickupLatitude}
           onChange={(value) => {
@@ -162,7 +163,7 @@ export function BookingForm({ onCreated, onView }: BookingFormProps) {
           id={fieldId('pickupLongitude')}
           label="Pickup longitude"
           inputMode="decimal"
-          placeholder="78.4482"
+          placeholder="e.g. 78.4482"
           value={values.pickupLongitude}
           error={errors.pickupLongitude}
           onChange={(value) => {
@@ -187,20 +188,18 @@ export function BookingForm({ onCreated, onView }: BookingFormProps) {
           errors.priority === undefined ? undefined : `${fieldId('priority')}-error`
         }
       >
-        <legend className="text-sm font-medium text-slate-800">Priority</legend>
-        <div className="mt-1.5 grid grid-cols-3 gap-2">
+        <legend className="text-sm font-medium text-fg">Priority</legend>
+        <div className="mt-1.5 grid grid-cols-1 gap-2 min-[22rem]:grid-cols-3">
           {BOOKING_PRIORITIES.map((priority, index) => (
             <label
               key={priority}
               className={cx(
-                'flex cursor-pointer flex-col rounded-md border px-2 py-2 text-sm has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-sky-700',
+                'flex min-w-0 cursor-pointer flex-col rounded-md border px-2 py-2 text-sm',
+                'has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-focus',
+                'motion-safe:transition-colors',
                 values.priority === priority
-                  ? priority === 'CRITICAL'
-                    ? 'border-red-600 bg-red-50 ring-1 ring-red-600'
-                    : priority === 'URGENT'
-                      ? 'border-amber-500 bg-amber-50 ring-1 ring-amber-500'
-                      : 'border-slate-500 bg-slate-50 ring-1 ring-slate-500'
-                  : 'border-slate-300 bg-white hover:bg-slate-50',
+                  ? PRIORITY_ACCENTS[priority].selected
+                  : 'border-field-line bg-surface hover:border-fg-subtle hover:bg-surface-muted',
               )}
             >
               <span className="flex items-center gap-2">
@@ -213,42 +212,45 @@ export function BookingForm({ onCreated, onView }: BookingFormProps) {
                   onChange={() => {
                     update('priority', priority);
                   }}
-                  className="accent-sky-700"
+                  className="accent-sky-700 dark:accent-sky-400"
                 />
                 <span className="font-semibold">{PRIORITY_LABELS[priority]}</span>
               </span>
-              <span className="mt-0.5 text-xs text-slate-600">{PRIORITY_HINTS[priority]}</span>
+              <span className="mt-0.5 text-xs text-fg-muted">{PRIORITY_HINTS[priority]}</span>
             </label>
           ))}
         </div>
         <FieldError id={`${fieldId('priority')}-error`} message={errors.priority} />
       </fieldset>
 
-      {feedback?.kind === 'success' ? (
-        <Alert
-          tone="success"
-          title={`Booking #${shortReference(feedback.booking.id)} created`}
-          action={
-            <Button
-              size="sm"
-              onClick={() => {
-                onView(feedback.booking.id);
-              }}
-            >
-              View
-            </Button>
-          }
-        >
-          Status: Requested. It will not be dispatched until you assign it.
-        </Alert>
-      ) : null}
-      {feedback?.kind === 'error' ? (
-        <Alert tone="error" title="Booking not created">
-          {feedback.message}
-        </Alert>
-      ) : null}
+      {/* Always mounted, so the result is announced when it appears. */}
+      <div aria-live="polite" className="empty:hidden">
+        {feedback?.kind === 'success' ? (
+          <Alert
+            tone="success"
+            title={`Booking #${shortReference(feedback.booking.id)} created`}
+            action={
+              <Button
+                size="sm"
+                onClick={() => {
+                  onView(feedback.booking.id);
+                }}
+              >
+                View
+              </Button>
+            }
+          >
+            Status: Requested. It will not be dispatched until you assign it.
+          </Alert>
+        ) : null}
+        {feedback?.kind === 'error' ? (
+          <Alert tone="error" title="Booking not created">
+            {feedback.message}
+          </Alert>
+        ) : null}
+      </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-wrap-reverse items-center justify-between gap-2 border-t border-line pt-4">
         <Button
           variant="ghost"
           size="sm"
@@ -308,7 +310,7 @@ function TextField({
     .join(' ');
   return (
     <div>
-      <label htmlFor={id} className="block text-sm font-medium text-slate-800">
+      <label htmlFor={id} className="block text-sm font-medium text-fg">
         {label}
       </label>
       <input
@@ -318,6 +320,7 @@ function TextField({
         placeholder={placeholder}
         maxLength={maxLength}
         autoComplete={autoComplete}
+        required
         value={value}
         aria-invalid={error === undefined ? undefined : true}
         aria-describedby={describedBy === '' ? undefined : describedBy}
@@ -325,13 +328,16 @@ function TextField({
           onChange(event.target.value);
         }}
         className={cx(
-          'mt-1 block h-10 w-full rounded-md border bg-white px-3 text-sm text-slate-900 placeholder:text-slate-400',
-          'focus:outline-2 focus:outline-offset-0 focus:outline-sky-700',
-          error === undefined ? 'border-slate-300' : 'border-red-600',
+          'mt-1 block h-10 w-full rounded-md border bg-field px-3 text-base text-fg shadow-xs placeholder:text-fg-subtle sm:text-sm',
+          'focus:border-focus focus:outline-2 focus:outline-offset-0 focus:outline-focus',
+          'pointer-coarse:h-11',
+          error === undefined
+            ? 'border-field-line hover:border-fg-subtle'
+            : 'border-red-600 bg-red-50/40 dark:border-red-400 dark:bg-red-500/10',
         )}
       />
       {hint === undefined ? null : (
-        <p id={`${id}-hint`} className="mt-1 text-xs text-slate-500">
+        <p id={`${id}-hint`} className="mt-1 text-xs text-fg-subtle">
           {hint}
         </p>
       )}
@@ -345,7 +351,11 @@ function FieldError({ id, message }: { id: string; message: string | undefined }
     return null;
   }
   return (
-    <p id={id} className="mt-1 text-sm font-medium text-red-700">
+    <p
+      id={id}
+      className="mt-1 flex items-start gap-1.5 text-sm font-medium text-red-700 dark:text-red-300"
+    >
+      <AlertIcon className="mt-0.5 h-3.5 w-3.5" />
       {message}
     </p>
   );

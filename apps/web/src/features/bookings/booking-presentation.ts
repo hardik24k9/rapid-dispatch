@@ -14,6 +14,27 @@ export const PRIORITY_TONES: Readonly<Record<BookingPriority, Tone>> = {
   NORMAL: 'neutral',
 };
 
+/**
+ * Colour accents per priority, shared by the board, the booking form and the details dialog so
+ * the same priority always looks the same.
+ */
+export const PRIORITY_ACCENTS: Readonly<
+  Record<BookingPriority, { stripe: string; selected: string }>
+> = {
+  CRITICAL: {
+    stripe: 'border-l-red-600',
+    selected: 'border-red-600 bg-red-50 ring-1 ring-red-600 dark:bg-red-500/10',
+  },
+  URGENT: {
+    stripe: 'border-l-amber-500',
+    selected: 'border-amber-500 bg-amber-50 ring-1 ring-amber-500 dark:bg-amber-400/10',
+  },
+  NORMAL: {
+    stripe: 'border-l-line-strong',
+    selected: 'border-fg-subtle bg-surface-muted ring-1 ring-fg-subtle',
+  },
+};
+
 export const STATUS_LABELS: Readonly<Record<BookingStatus, string>> = {
   REQUESTED: 'Requested',
   ASSIGNED: 'Assigned',
@@ -25,7 +46,7 @@ export const STATUS_LABELS: Readonly<Record<BookingStatus, string>> = {
 };
 
 export const STATUS_TONES: Readonly<Record<BookingStatus, Tone>> = {
-  REQUESTED: 'urgent',
+  REQUESTED: 'pending',
   ASSIGNED: 'info',
   EN_ROUTE: 'progress',
   AT_PICKUP: 'progress',

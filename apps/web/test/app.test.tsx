@@ -87,9 +87,12 @@ describe('Dispatcher dashboard', () => {
     expect(first.querySelector('time')).toHaveAttribute('dateTime', criticalOld.createdAt);
     expect(bookingRows()[1]).toHaveTextContent('Not assigned');
 
+    expect(client.listBookings).toHaveBeenCalledWith({ limit: 100 }, expect.any(AbortSignal));
+
+    // The fleet has its own view.
+    await userEvent.setup().click(screen.getByRole('tab', { name: 'Fleet' }));
     const fleet = screen.getByRole('list', { name: 'Ambulances' });
     expect(within(fleet).getAllByRole('listitem')).toHaveLength(2);
-    expect(client.listBookings).toHaveBeenCalledWith({ limit: 100 }, expect.any(AbortSignal));
   });
 
   it('refreshes bookings and fleet every five seconds', async () => {
@@ -115,7 +118,13 @@ describe('Dispatcher dashboard', () => {
     renderWithClient(<App />, client);
 
     const alerts = await screen.findAllByRole('alert');
+    // Each view reports its own failure: the booking board here, the fleet in its view.
     expect(alerts.map((alert) => alert.textContent)).toEqual([
+      expect.stringContaining('Bookings could not be refreshed'),
+    ]);
+    expect(
+      screen.getAllByRole('alert', { hidden: true }).map((alert) => alert.textContent),
+    ).toEqual([
       expect.stringContaining('Bookings could not be refreshed'),
       expect.stringContaining('Fleet could not be refreshed'),
     ]);
@@ -266,48 +275,42 @@ describe('Dispatcher dashboard', () => {
     );
   }
 
-  it('shows the server total and marks the other counts as covering shown bookings only', async () => {
+  it('takes every KPI count from the server, not from the bookings on the page', async () => {
     const client = createMockClient();
     const shown = [
       makeBooking({ priority: 'CRITICAL', status: 'REQUESTED', patientName: 'Synthetic One' }),
-      makeBooking({ priority: 'CRITICAL', status: 'ASSIGNED', patientName: 'Synthetic Two' }),
       makeBooking({ priority: 'URGENT', status: 'REQUESTED', patientName: 'Synthetic Three' }),
     ];
     client.listBookings.mockResolvedValue(listResponse(shown, 250));
+    client.countBookings.mockImplementation((query) =>
+      Promise.resolve(
+        query.status === 'REQUESTED' ? 120 : query.priority === 'CRITICAL' ? 37 : 250,
+      ),
+    );
     renderWithClient(<App />, client);
     await screen.findByText('Synthetic Three');
 
-    const total = statTile('Active bookings');
-    expect(within(total).getByText('250')).toBeInTheDocument();
-    expect(total).toHaveTextContent('3 most urgent shown');
-
-    const awaiting = statTile('Awaiting assignment');
-    expect(within(awaiting).getByText('2')).toBeInTheDocument();
-    expect(awaiting).toHaveTextContent('Among the 3 shown, not all 250');
-
-    const critical = statTile('Critical');
-    expect(within(critical).getByText('2')).toBeInTheDocument();
-    expect(critical).toHaveTextContent('Among the 3 shown, not all 250');
-
-    expect(screen.getByText('Showing the 3 most urgent of 250 bookings.')).toBeInTheDocument();
-  });
-
-  it('shows plain counts, without qualifiers, when every booking is shown', async () => {
-    const client = createMockClient();
-    client.listBookings.mockResolvedValue(
-      listResponse([makeBooking({ priority: 'CRITICAL', patientName: 'Synthetic Only' })], 1),
+    await waitFor(() => {
+      expect(within(statTile('Active bookings')).getByText('250')).toBeInTheDocument();
+    });
+    expect(within(statTile('Awaiting assignment')).getByText('120')).toBeInTheDocument();
+    expect(within(statTile('Critical')).getByText('37')).toBeInTheDocument();
+    expect(client.countBookings).toHaveBeenCalledWith({}, expect.any(AbortSignal));
+    expect(client.countBookings).toHaveBeenCalledWith(
+      { status: 'REQUESTED' },
+      expect.any(AbortSignal),
     );
-    renderWithClient(<App />, client);
-    await screen.findByText('Synthetic Only');
-
-    expect(within(statTile('Active bookings')).getByText('1')).toBeInTheDocument();
-    expect(screen.queryByText(/most urgent shown/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/Among the/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/Showing the/)).not.toBeInTheDocument();
+    expect(client.countBookings).toHaveBeenCalledWith(
+      { priority: 'CRITICAL' },
+      expect.any(AbortSignal),
+    );
+    // The board says when it shows only part of a long list.
+    expect(screen.getByText('Showing the 2 most urgent of 250 bookings.')).toBeInTheDocument();
   });
 
-  it('uses the server total for the completed view as well', async () => {
+  it('keeps the KPI counts for active bookings while the board shows another tab', async () => {
     const client = createMockClient();
+    client.countBookings.mockResolvedValue(9);
     renderWithClient(<App />, client);
     await screen.findByText('No active bookings');
     client.listBookings.mockResolvedValue(
@@ -316,7 +319,7 @@ describe('Dispatcher dashboard', () => {
     await userEvent.setup().click(screen.getByRole('radio', { name: 'Completed' }));
     await screen.findByText('Synthetic Done');
 
-    expect(within(statTile('Completed bookings')).getByText('140')).toBeInTheDocument();
-    expect(statTile('Awaiting assignment')).toHaveTextContent('Among the 1 shown, not all 140');
+    expect(within(statTile('Active bookings')).getByText('9')).toBeInTheDocument();
+    expect(screen.queryByText(/Among the/)).not.toBeInTheDocument();
   });
 });

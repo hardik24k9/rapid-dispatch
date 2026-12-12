@@ -9,7 +9,8 @@
     "customConditions": ["source"],
     "jsx": "react-jsx",
     "types": [],
-    "noEmit": true
+    "noEmit": true,
+    "allowImportingTsExtensions": true
   },
   "include": ["src", "test", "security-headers.json", "server-config.ts"]
 }

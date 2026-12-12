@@ -7,7 +7,7 @@ import {
   PREVIEW_SECURITY_HEADERS,
   resolveApiProxyTarget,
   rewriteApiPath,
-} from './server-config';
+} from './server-config.ts';
 
 /**
  * The API listens on loopback only and has no authentication. The dashboard calls it through

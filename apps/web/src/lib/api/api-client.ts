@@ -26,10 +26,21 @@ export interface BookingListQuery {
 
 export interface ApiClient {
   listBookings(query?: BookingListQuery, signal?: AbortSignal): Promise<BookingListResponse>;
+  /**
+   * How many bookings match `query`, from the server's total (GET /bookings with limit=1), so
+   * counts are exact however many bookings exist.
+   */
+  countBookings(
+    query: Pick<BookingListQuery, 'status' | 'priority'>,
+    signal?: AbortSignal,
+  ): Promise<number>;
   getBooking(id: string, signal?: AbortSignal): Promise<BookingDetailResponse>;
   createBooking(input: CreateBookingRequest): Promise<BookingDetailResponse>;
-  /** Automatic dispatch: the API chooses the ambulance. */
-  assignBooking(id: string): Promise<BookingDetailResponse>;
+  /**
+   * Assigns an ambulance. Without `ambulanceId` the API chooses the nearest eligible one; with
+   * it, the dispatcher's choice is used (the API still enforces availability and the ALS rule).
+   */
+  assignBooking(id: string, ambulanceId?: string): Promise<BookingDetailResponse>;
   updateBookingStatus(id: string, status: StatusUpdateTarget): Promise<BookingDetailResponse>;
   listAmbulances(signal?: AbortSignal): Promise<AmbulanceResponse[]>;
 }
@@ -110,6 +121,15 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
   return {
     listBookings: (query = {}, signal) =>
       request('GET', `/bookings${toQueryString(query)}`, bookingListResponseSchema, { signal }),
+    countBookings: async (query, signal) =>
+      (
+        await request(
+          'GET',
+          `/bookings${toQueryString({ ...query, limit: 1 })}`,
+          bookingListResponseSchema,
+          { signal },
+        )
+      ).meta.total,
     getBooking: async (id, signal) =>
       (
         await request('GET', `/bookings/${encodeURIComponent(id)}`, bookingDetailResponseSchema, {
@@ -118,13 +138,13 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       ).data,
     createBooking: async (input) =>
       (await request('POST', '/bookings', bookingDetailResponseSchema, { body: input })).data,
-    assignBooking: async (id) =>
+    assignBooking: async (id, ambulanceId) =>
       (
         await request(
           'POST',
           `/bookings/${encodeURIComponent(id)}/assign`,
           bookingDetailResponseSchema,
-          { body: {} },
+          { body: ambulanceId === undefined ? {} : { ambulanceId } },
         )
       ).data,
     updateBookingStatus: async (id, status) =>

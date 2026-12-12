@@ -183,8 +183,8 @@ The database enforces these rules independently of the application:
 ## Ambulance assignment and locking
 
 `POST /bookings/:id/assign` either picks the nearest eligible ambulance automatically (empty
-body or `{}`) or uses a dispatcher-chosen `ambulanceId`. The dashboard uses automatic
-assignment.
+body or `{}`) or uses a dispatcher-chosen `ambulanceId`. The dashboard offers both: automatic
+assignment, and a choice among the eligible ambulances listed in the booking details.
 
 Each attempt runs in one transaction with a 2-second `lock_timeout`:
 
@@ -322,10 +322,16 @@ every 10 seconds. See [API reference](api.md#get-health).
 
 ## Dashboard
 
-- **Data.** One polling loop fetches the booking list (up to 100, the API's maximum page size)
-  and the fleet every 5 seconds. It pauses while the tab is hidden, refreshes immediately when
+- **Data.** One polling loop fetches the booking list (up to 100, the API's maximum page size),
+  the fleet, and three KPI counts every 5 seconds. Each count is a `GET /bookings` request with
+  `limit=1` that reads `meta.total`, so the KPIs are exact however many bookings exist. It pauses while the tab is hidden, refreshes immediately when
   the tab becomes visible, never overlaps requests, and keeps the last good data on screen
   with an error message when a refresh fails. The details panel polls its booking the same way.
+  While the Fleet view is open and the board does not already hold every active booking, it
+  also polls the active-booking list to show which booking each busy ambulance is on.
+- **Views.** Dispatch (KPIs, booking board, new-booking form) and Fleet (summary, search,
+  filters, vehicle list) are tabs in the navbar. Both stay mounted, so filters, form input and
+  scroll positions survive switching.
 - **Board order.** `sortBookingsForBoard` orders Critical, Urgent, Normal, then oldest first,
   then by id, the same order the API uses for its list.
 - **Actions** come from the shared state machine: Assign for Requested bookings, the allowed
@@ -334,4 +340,4 @@ every 10 seconds. See [API reference](api.md#get-health).
   contracts. On `409` the dashboard explains the conflict and reloads the booking, board and
   fleet.
 - **Privacy.** Patient details are never written to the console, `localStorage` or
-  `sessionStorage`.
+  `sessionStorage`. The only value stored in the browser is the light/dark theme preference.

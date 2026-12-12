@@ -81,6 +81,23 @@ describe('API client requests', () => {
     expect(init.body).toBe('{}');
   });
 
+  it('sends a dispatcher-chosen ambulance as ambulanceId', async () => {
+    const detail = makeDetail({ status: 'ASSIGNED' });
+    const { client, fetchMock } = clientWith(jsonResponse(200, { data: detail }));
+    const ambulanceId = makeAmbulance().id;
+    await client.assignBooking(detail.id, ambulanceId);
+    const [url, init] = must(fetchMock.mock.calls[0], 'a fetch call');
+    expect(url).toBe(`/api/bookings/${detail.id}/assign`);
+    expect(JSON.parse(init.body as string)).toEqual({ ambulanceId });
+  });
+
+  it('counts bookings from the server total with a one-item page', async () => {
+    const { client, fetchMock } = clientWith(jsonResponse(200, listResponse([makeBooking()], 57)));
+    await expect(client.countBookings({ status: 'REQUESTED' })).resolves.toBe(57);
+    const [url] = must(fetchMock.mock.calls[0], 'a fetch call');
+    expect(url).toBe('/api/bookings?status=REQUESTED&limit=1');
+  });
+
   it('updates status with PATCH and encodes the id in the path', async () => {
     const detail = makeDetail({ status: 'EN_ROUTE' });
     const { client, fetchMock } = clientWith(jsonResponse(200, { data: detail }));

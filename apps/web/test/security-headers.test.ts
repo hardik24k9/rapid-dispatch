@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import productionHeaders from '../security-headers.json';
+import productionHeaders from '../security-headers.json' with { type: 'json' };
 import {
   DEFAULT_API_PROXY_TARGET,
   DEV_SERVER_SECURITY_HEADERS,
   PREVIEW_SECURITY_HEADERS,
   resolveApiProxyTarget,
   rewriteApiPath,
-} from '../server-config';
+} from '../server-config.ts';
 
 /** The approved production policy, verbatim. */
 const APPROVED_CSP =

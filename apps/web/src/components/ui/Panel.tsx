@@ -23,20 +23,25 @@ export function Panel({
     <section
       id={id}
       aria-labelledby={titleId}
-      className={cx('rounded-lg border border-slate-200 bg-white shadow-sm', className)}
+      className={cx(
+        'scroll-mt-32 md:scroll-mt-20 min-w-0 rounded-lg border border-line bg-surface shadow-sm lg:min-h-0',
+        className,
+      )}
     >
-      <header className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 px-4 py-3">
+      <header className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2 border-b border-line px-4 py-3">
         <div className="min-w-0">
-          <h2 id={titleId} className="text-base font-semibold text-slate-900">
+          <h2 id={titleId} className="text-base leading-6 font-semibold text-fg">
             {title}
           </h2>
           {description === undefined ? null : (
-            <p className="mt-0.5 text-sm text-slate-600">{description}</p>
+            <p className="mt-0.5 text-sm text-fg-muted">{description}</p>
           )}
         </div>
-        {actions === undefined ? null : <div className="flex items-center gap-2">{actions}</div>}
+        {actions === undefined ? null : (
+          <div className="flex flex-wrap items-center gap-2">{actions}</div>
+        )}
       </header>
-      <div className="p-4">{children}</div>
+      <div className="min-h-0 p-4">{children}</div>
     </section>
   );
 }

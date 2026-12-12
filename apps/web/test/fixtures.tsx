@@ -84,6 +84,7 @@ export type MockApiClient = { [K in keyof ApiClient]: Mock<ApiClient[K]> };
 export function createMockClient(): MockApiClient {
   return {
     listBookings: vi.fn<ApiClient['listBookings']>().mockResolvedValue(listResponse([])),
+    countBookings: vi.fn<ApiClient['countBookings']>().mockResolvedValue(0),
     getBooking: vi.fn<ApiClient['getBooking']>().mockResolvedValue(makeDetail()),
     createBooking: vi.fn<ApiClient['createBooking']>().mockResolvedValue(makeDetail()),
     assignBooking: vi.fn<ApiClient['assignBooking']>().mockResolvedValue(makeDetail()),
@@ -101,7 +102,9 @@ export function conflict(
     | 'INVALID_STATUS_TRANSITION'
     | 'BOOKING_NOT_ASSIGNABLE'
     | 'NO_AMBULANCE_AVAILABLE'
-    | 'ASSIGNMENT_CONTENDED',
+    | 'ASSIGNMENT_CONTENDED'
+    | 'AMBULANCE_NOT_AVAILABLE'
+    | 'ALS_REQUIRED',
 ): ApiError {
   return new ApiError('http', `HTTP 409 ${code}`, { status: 409, code });
 }

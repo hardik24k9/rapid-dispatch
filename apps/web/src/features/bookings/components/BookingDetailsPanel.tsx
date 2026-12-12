@@ -1,12 +1,18 @@
-import type { BookingDetailResponse, StatusUpdateTarget } from '@rapid-dispatch/contracts';
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import type {
+  AmbulanceResponse,
+  BookingDetailResponse,
+  StatusUpdateTarget,
+} from '@rapid-dispatch/contracts';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { Alert } from '../../../components/ui/Alert';
 import { Button } from '../../../components/ui/Button';
+import { CloseIcon } from '../../../components/ui/icons';
 import { Spinner } from '../../../components/ui/Spinner';
 import { usePolling } from '../../../hooks/use-polling';
 import { useApiClient } from '../../../lib/api/api-context';
 import { describeApiError, isAbortedRequest, isApiError } from '../../../lib/api/errors';
+import { assignmentOptions } from '../../ambulances/fleet';
 import {
   PRIORITY_LABELS,
   STATUS_LABELS,
@@ -14,6 +20,7 @@ import {
   formatDateTime,
   shortReference,
 } from '../booking-presentation';
+import { AmbulanceChooser } from './AmbulanceChooser';
 import { BookingActions, type PendingAction } from './BookingActions';
 import { PriorityBadge, StatusBadge } from './BookingBadges';
 import { StatusHistory } from './StatusHistory';
@@ -23,6 +30,11 @@ export interface BookingDetailsPanelProps {
   onClose: () => void;
   /** Called after a change, or a conflict, so the board and fleet can refresh. */
   onChanged: () => void;
+  /**
+   * The live fleet, for choosing an ambulance by hand during assignment. Without it only
+   * automatic assignment is offered.
+   */
+  ambulances?: readonly AmbulanceResponse[] | null;
 }
 
 /** Keeps the newer of two versions, so a slow poll never overwrites a fresher action result. */
@@ -69,9 +81,15 @@ function trapTab(event: globalThis.KeyboardEvent, dialog: HTMLElement): void {
 const FOCUSABLE =
   'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-export function BookingDetailsPanel({ bookingId, onClose, onChanged }: BookingDetailsPanelProps) {
+export function BookingDetailsPanel({
+  bookingId,
+  onClose,
+  onChanged,
+  ambulances = null,
+}: BookingDetailsPanelProps) {
   const client = useApiClient();
   const titleId = useId();
+  const actionsTitleId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
 
@@ -131,6 +149,38 @@ export function BookingDetailsPanel({ bookingId, onClose, onChanged }: BookingDe
     }
   }, [status]);
 
+  // Where focus goes once a failed cancellation request has finished (see runAction):
+  // - 'cancel-trigger': the booking is unchanged, so the enabled Cancel button is useful again;
+  // - 'dialog': the booking changed elsewhere (409/404) and is being reloaded, which can remove
+  //   the Cancel button at any moment, so focus stays on the dialog itself.
+  const focusAfterActionRef = useRef<'cancel-trigger' | 'dialog' | null>(null);
+  useEffect(() => {
+    if (pending !== null || focusAfterActionRef.current === null) {
+      return;
+    }
+    const target = focusAfterActionRef.current;
+    focusAfterActionRef.current = null;
+    const panel = panelRef.current;
+    const trigger =
+      target === 'cancel-trigger'
+        ? panel?.querySelector<HTMLButtonElement>('[data-cancel-trigger]')
+        : null;
+    // Never focus a disabled or removed control: fall back to the dialog itself.
+    if (trigger !== null && trigger !== undefined && !trigger.disabled) {
+      trigger.focus();
+    } else {
+      panel?.focus();
+    }
+  }, [pending]);
+
+  const options = useMemo(
+    () =>
+      detail === null || ambulances === null || detail.status !== 'REQUESTED'
+        ? null
+        : assignmentOptions(ambulances, detail),
+    [ambulances, detail],
+  );
+
   const runAction = async (
     action: Exclude<PendingAction, null>,
     call: () => Promise<BookingDetailResponse>,
@@ -141,19 +191,30 @@ export function BookingDetailsPanel({ bookingId, onClose, onChanged }: BookingDe
     setPending(action);
     setActionError(null);
     setActionNotice(null);
+    if (action === 'CANCELLED') {
+      // The confirmation dialog has closed and the Cancel button is about to be disabled: hold
+      // focus on the booking details dialog, which stays put whatever the outcome.
+      panelRef.current?.focus();
+    }
     try {
       const updated = await call();
       setDetail((current) => newer(current, updated));
       setActionNotice(
-        action === 'assign' && updated.ambulance !== null
+        action.startsWith('assign') && updated.ambulance !== null
           ? `Assigned ${updated.ambulance.vehicleNumber} (${updated.ambulance.type}). Status: ${STATUS_LABELS[updated.status]}.`
           : `Status updated to ${STATUS_LABELS[updated.status]}.`,
       );
       onChanged();
     } catch (error) {
       setActionError(describeApiError(error));
+      const changedElsewhere = isApiError(error) && (error.isConflict || error.status === 404);
+      if (action === 'CANCELLED') {
+        // A conflict means the booking changed elsewhere and is about to be reloaded (possibly
+        // without a Cancel button), so stay on the dialog; otherwise return to the button.
+        focusAfterActionRef.current = changedElsewhere ? 'dialog' : 'cancel-trigger';
+      }
       // The booking or fleet changed underneath us: show the latest state everywhere.
-      if (isApiError(error) && (error.isConflict || error.status === 404)) {
+      if (changedElsewhere) {
         void refresh();
         onChanged();
       }
@@ -164,39 +225,110 @@ export function BookingDetailsPanel({ bookingId, onClose, onChanged }: BookingDe
 
   return (
     <div className="fixed inset-0 z-40 flex justify-end">
-      <div aria-hidden="true" className="absolute inset-0 bg-slate-900/40" onClick={onClose} />
+      <div aria-hidden="true" className="absolute inset-0 bg-slate-950/60" onClick={onClose} />
       <div
         ref={panelRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className="relative flex h-full w-full max-w-xl flex-col bg-slate-50 shadow-xl focus:outline-none"
+        className="relative flex h-full w-full max-w-xl flex-col bg-surface-muted shadow-2xl focus:outline-none sm:border-l sm:border-line"
       >
-        <header className="flex items-start justify-between gap-3 border-b border-slate-200 bg-white px-5 py-4">
-          <div className="min-w-0">
-            <h2 id={titleId} className="text-lg font-semibold text-slate-900">
-              Booking #{shortReference(bookingId)}
-            </h2>
-            {detail === null ? null : (
-              <div className="mt-1 flex flex-wrap items-center gap-2">
-                <PriorityBadge priority={detail.priority} />
-                <StatusBadge status={detail.status} />
-              </div>
-            )}
+        {/*
+          Fixed at the top: who and what this booking is, and what can be done next. Everything
+          else scrolls below in a single area.
+        */}
+        <header className="shrink-0 border-b border-line bg-surface shadow-sm">
+          <div className="flex items-start justify-between gap-3 px-4 pt-3 sm:px-5 sm:pt-4">
+            <div className="min-w-0">
+              <h2 id={titleId} className="text-lg leading-7 font-semibold text-fg">
+                Booking #{shortReference(bookingId)}
+              </h2>
+              {detail === null ? null : (
+                <>
+                  <p className="truncate text-sm text-fg-muted">
+                    {detail.patientName}
+                    <span aria-hidden="true"> · </span>
+                    <span className="sr-only">, to </span>
+                    {detail.destinationHospital}
+                  </p>
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    <PriorityBadge priority={detail.priority} />
+                    <StatusBadge status={detail.status} />
+                    {detail.ambulance === null ? null : (
+                      <span className="text-xs font-medium text-fg-muted">
+                        {detail.ambulance.vehicleNumber} · {detail.ambulance.type}
+                      </span>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
+            <Button
+              ref={closeRef}
+              variant="ghost"
+              size="sm"
+              aria-label="Close booking details"
+              onClick={onClose}
+              className="-mr-1 px-2"
+            >
+              <CloseIcon className="h-5 w-5" />
+              <span className="max-sm:sr-only">Close</span>
+            </Button>
           </div>
-          <Button
-            ref={closeRef}
-            variant="ghost"
-            size="sm"
-            aria-label="Close booking details"
-            onClick={onClose}
-          >
-            Close
-          </Button>
+
+          {detail === null ? (
+            <div className="pb-3" />
+          ) : (
+            <section
+              aria-labelledby={actionsTitleId}
+              className="space-y-3 px-4 pt-3 pb-3 sm:px-5 sm:pb-4"
+            >
+              <h3 id={actionsTitleId} className="sr-only">
+                Dispatch actions
+              </h3>
+              {/* Always mounted, so results added later are announced reliably. */}
+              <div aria-live="polite" className="empty:hidden">
+                {actionError === null ? null : (
+                  <Alert tone="error" title="Action not completed">
+                    {actionError}
+                  </Alert>
+                )}
+                {actionNotice === null ? null : <Alert tone="success">{actionNotice}</Alert>}
+              </div>
+              <BookingActions
+                key={detail.status}
+                status={detail.status}
+                pending={pending}
+                onAssign={() => {
+                  void runAction('assign', () => client.assignBooking(bookingId));
+                }}
+                onStatusChange={(status: StatusUpdateTarget) => {
+                  void runAction(status, () => client.updateBookingStatus(bookingId, status));
+                }}
+                cancelContext={{
+                  reference: shortReference(detail.id),
+                  patientName: detail.patientName,
+                  priority: PRIORITY_LABELS[detail.priority],
+                  status: STATUS_LABELS[detail.status],
+                  destination: detail.destinationHospital,
+                  ambulance:
+                    detail.ambulance === null
+                      ? null
+                      : `${detail.ambulance.vehicleNumber} (${detail.ambulance.type})`,
+                }}
+              />
+            </section>
+          )}
         </header>
 
-        <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
+        {/* The one scrolling area; focusable so keyboard users can scroll it too. */}
+        <div
+          role="region"
+          aria-label="Booking information"
+          tabIndex={0}
+          className="scroll-area min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 py-4 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus sm:space-y-4 sm:px-5"
+        >
           {loadError === null ? null : (
             <Alert
               tone="error"
@@ -213,33 +345,28 @@ export function BookingDetailsPanel({ bookingId, onClose, onChanged }: BookingDe
 
           {detail === null ? (
             loadError === null ? (
-              <p role="status" className="flex items-center gap-2 text-sm text-slate-600">
+              <p
+                role="status"
+                className="flex items-center justify-center gap-2 py-10 text-sm text-fg-muted"
+              >
                 <Spinner /> Loading booking details…
               </p>
             ) : null
           ) : (
             <>
-              <Section title="Dispatch actions">
-                <div className="space-y-3">
-                  {actionError === null ? null : (
-                    <Alert tone="error" title="Action not completed">
-                      {actionError}
-                    </Alert>
-                  )}
-                  {actionNotice === null ? null : <Alert tone="success">{actionNotice}</Alert>}
-                  <BookingActions
-                    key={detail.status}
-                    status={detail.status}
+              {options === null ? null : (
+                <Section title="Choose an ambulance">
+                  <AmbulanceChooser
+                    options={options}
                     pending={pending}
-                    onAssign={() => {
-                      void runAction('assign', () => client.assignBooking(bookingId));
-                    }}
-                    onStatusChange={(status: StatusUpdateTarget) => {
-                      void runAction(status, () => client.updateBookingStatus(bookingId, status));
+                    onChoose={(ambulanceId) => {
+                      void runAction(`assign:${ambulanceId}`, () =>
+                        client.assignBooking(bookingId, ambulanceId),
+                      );
                     }}
                   />
-                </div>
-              </Section>
+                </Section>
+              )}
 
               <Section title="Booking">
                 <DetailList
@@ -262,16 +389,17 @@ export function BookingDetailsPanel({ bookingId, onClose, onChanged }: BookingDe
 
               <Section title="Assigned ambulance">
                 {detail.ambulance === null ? (
-                  <p className="text-sm text-slate-600">Not assigned yet.</p>
+                  <p className="text-sm text-fg-muted">Not assigned yet.</p>
                 ) : (
                   <DetailList
                     items={[
                       ['Vehicle', detail.ambulance.vehicleNumber],
                       ['Call sign', detail.ambulance.callSign ?? '—'],
-                      ['Type', detail.ambulance.type],
                       [
-                        'Assigned',
-                        detail.assignedAt === null ? '—' : formatDateTime(detail.assignedAt),
+                        'Type',
+                        detail.ambulance.type === 'ALS'
+                          ? 'ALS (Advanced Life Support)'
+                          : 'BLS (Basic Life Support)',
                       ],
                     ]}
                   />
@@ -280,7 +408,7 @@ export function BookingDetailsPanel({ bookingId, onClose, onChanged }: BookingDe
 
               <Section title="Status history">
                 <StatusHistory entries={detail.statusHistory} />
-                <div className="mt-4 border-t border-slate-200 pt-3">
+                <div className="mt-4 border-t border-line pt-3">
                   <DetailList
                     items={[
                       [
@@ -311,8 +439,11 @@ export function BookingDetailsPanel({ bookingId, onClose, onChanged }: BookingDe
 function Section({ title, children }: { title: string; children: ReactNode }) {
   const id = useId();
   return (
-    <section aria-labelledby={id} className="rounded-lg border border-slate-200 bg-white p-4">
-      <h3 id={id} className="mb-3 text-sm font-semibold tracking-wide text-slate-500 uppercase">
+    <section
+      aria-labelledby={id}
+      className="rounded-lg border border-line bg-surface p-4 shadow-sm"
+    >
+      <h3 id={id} className="mb-3 text-sm font-semibold text-fg">
         {title}
       </h3>
       {children}
@@ -322,11 +453,11 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 
 function DetailList({ items }: { items: readonly (readonly [string, ReactNode])[] }) {
   return (
-    <dl className="grid grid-cols-[8rem_minmax(0,1fr)] gap-x-3 gap-y-2 text-sm">
+    <dl className="grid grid-cols-[7rem_minmax(0,1fr)] gap-x-3 gap-y-2 text-sm sm:grid-cols-[8rem_minmax(0,1fr)]">
       {items.map(([label, value]) => (
         <div key={label} className="contents">
-          <dt className="text-slate-500">{label}</dt>
-          <dd className="break-words text-slate-900">{value}</dd>
+          <dt className="text-fg-subtle">{label}</dt>
+          <dd className="min-w-0 break-words text-fg">{value}</dd>
         </div>
       ))}
     </dl>

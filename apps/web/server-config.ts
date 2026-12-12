@@ -1,4 +1,4 @@
-import productionSecurityHeaders from './security-headers.json';
+import productionSecurityHeaders from './security-headers.json' with { type: 'json' };
 
 /**
  * Settings for the host-run Vite servers (dev and preview), kept free of Node APIs so the

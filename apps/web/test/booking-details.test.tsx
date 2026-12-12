@@ -1,4 +1,4 @@
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -50,7 +50,12 @@ describe('BookingDetailsPanel', () => {
     const dialog = screen.getByRole('dialog', {
       name: `Booking #${detail.id.slice(0, 8).toUpperCase()}`,
     });
-    expect(await within(dialog).findByText('Synthetic Patient Two')).toBeInTheDocument();
+    const bookingSection = await within(dialog).findByRole('region', { name: 'Booking' });
+    expect(bookingSection).toHaveTextContent('Synthetic Patient Two');
+    // The header repeats who and where, under the dialog title.
+    expect(within(dialog).getByRole('banner')).toHaveTextContent(
+      /Synthetic Patient Two.*Synthetic Heart Institute/,
+    );
     expect(client.getBooking).toHaveBeenCalledWith(detail.id, expect.any(AbortSignal));
     expect(dialog).toHaveTextContent('+91 90000 33333');
     expect(dialog).toHaveTextContent('Synthetic Heart Institute');
@@ -196,7 +201,9 @@ describe('BookingDetailsPanel', () => {
     expect(alert).toHaveTextContent(/cannot reach the dispatch api/i);
 
     await userEvent.setup().click(within(alert).getByRole('button', { name: 'Retry' }));
-    expect(await screen.findByText('Synthetic Patient Three')).toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: 'Booking' })).toHaveTextContent(
+      'Synthetic Patient Three',
+    );
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
@@ -279,6 +286,12 @@ describe('BookingDetailsPanel', () => {
     return { ...rendered, dialog };
   }
 
+  // The scrollable booking information is focusable (so it can be scrolled with the keyboard)
+  // and comes after the action buttons, which makes it the last stop in the Tab order.
+  function lastControl(): HTMLElement {
+    return screen.getByRole('region', { name: 'Booking information' });
+  }
+
   function dialogControls(dialog: HTMLElement): HTMLElement[] {
     return within(dialog).getAllByRole('button');
   }
@@ -314,20 +327,20 @@ describe('BookingDetailsPanel', () => {
     expect(screen.getByRole('button', { name: 'Close booking details' })).toHaveFocus();
   });
 
-  it('Shift+Tab from the dialog container, after an action removed the focused button, moves to the last control', async () => {
+  it('Shift+Tab from the dialog container, after an action removed the focused button, moves to the last control (the scrollable details)', async () => {
     const { user } = await markEnRouteFromAssigned();
     await user.tab({ shift: true });
-    expect(screen.getByRole('button', { name: 'Cancel booking' })).toHaveFocus();
+    expect(lastControl()).toHaveFocus();
   });
 
   it('wraps from the last control to the first and back without leaving the dialog', async () => {
     const { user } = await markEnRouteFromAssigned();
     await user.tab({ shift: true });
-    expect(screen.getByRole('button', { name: 'Cancel booking' })).toHaveFocus();
+    expect(lastControl()).toHaveFocus();
     await user.tab();
     expect(screen.getByRole('button', { name: 'Close booking details' })).toHaveFocus();
     await user.tab({ shift: true });
-    expect(screen.getByRole('button', { name: 'Cancel booking' })).toHaveFocus();
+    expect(lastControl()).toHaveFocus();
   });
 
   it('never lets Tab or Shift+Tab leave the dialog, however many times it is pressed', async () => {
@@ -362,7 +375,7 @@ describe('BookingDetailsPanel', () => {
       expect(screen.getByRole('button', { name: 'Close booking details' })).toHaveFocus();
       outside.focus();
       await user.tab({ shift: true });
-      expect(screen.getByRole('button', { name: 'Cancel booking' })).toHaveFocus();
+      expect(lastControl()).toHaveFocus();
     } finally {
       outside.remove();
     }
@@ -372,5 +385,141 @@ describe('BookingDetailsPanel', () => {
     const { onClose, user } = await completeFromToHospital();
     await user.keyboard('{Escape}');
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('BookingDetailsPanel cancellation focus', () => {
+  function deferred<T>() {
+    let resolve!: (value: T) => void;
+    let reject!: (reason: unknown) => void;
+    const promise = new Promise<T>((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    return { promise, resolve, reject };
+  }
+
+  async function confirmCancellation() {
+    const detail = makeDetail({ status: 'EN_ROUTE', ambulance: summary });
+    const rendered = renderPanel(detail);
+    const request = deferred<ReturnType<typeof makeDetail>>();
+    rendered.client.updateBookingStatus.mockReturnValue(request.promise);
+    await rendered.user.click(await screen.findByRole('button', { name: 'Cancel booking' }));
+    await rendered.user.click(screen.getByRole('button', { name: 'Confirm cancellation' }));
+    return { ...rendered, request };
+  }
+
+  it('after a successful cancellation, focuses the booking details dialog and announces the result', async () => {
+    const { client, detail, request } = await confirmCancellation();
+    const dialog = screen.getByRole('dialog');
+    expect(client.updateBookingStatus).toHaveBeenCalledWith(detail.id, 'CANCELLED');
+    // While the request runs: focus is on the dialog, never on the disabled Cancel button.
+    expect(dialog).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Cancel booking' })).toBeDisabled();
+
+    request.resolve(
+      makeDetail({
+        id: detail.id,
+        status: 'CANCELLED',
+        ambulance: summary,
+        cancelledAt: '2026-12-12T09:30:00.000Z',
+        updatedAt: '2026-12-12T09:30:00.000Z',
+      }),
+    );
+    expect(await screen.findByText('Status updated to Cancelled.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Cancel booking' })).toBeNull();
+    expect(dialog).toHaveFocus();
+    expect(screen.getByText('Status updated to Cancelled.').closest('[aria-live]')).not.toBeNull();
+  });
+
+  it('after a failed cancellation, announces the error and returns focus to the enabled Cancel button', async () => {
+    const { request } = await confirmCancellation();
+    expect(screen.getByRole('dialog')).toHaveFocus();
+
+    request.reject(networkError());
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Action not completed');
+    expect(alert).toHaveTextContent(/cannot reach the dispatch api/i);
+    const cancel = screen.getByRole('button', { name: 'Cancel booking' });
+    await waitFor(() => {
+      expect(cancel).toHaveFocus();
+    });
+    expect(cancel).toBeEnabled();
+  });
+
+  function cancelledVersion(detail: ReturnType<typeof makeDetail>) {
+    return makeDetail({
+      id: detail.id,
+      status: 'CANCELLED',
+      ambulance: summary,
+      cancelledAt: '2026-12-12T09:31:00.000Z',
+      updatedAt: '2026-12-12T09:31:00.000Z',
+    });
+  }
+
+  it('after a cancellation conflict, stays on the dialog while the refreshed booking removes the Cancel button', async () => {
+    const { client, detail, request } = await confirmCancellation();
+    // The reload that follows the conflict finishes only after the request has settled.
+    const reload = deferred<ReturnType<typeof makeDetail>>();
+    client.getBooking.mockReturnValue(reload.promise);
+
+    request.reject(conflict('INVALID_STATUS_TRANSITION'));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Action not completed');
+    const dialog = screen.getByRole('dialog');
+    // Not sent to the Cancel button, which is about to disappear.
+    await waitFor(() => {
+      expect(dialog).toHaveFocus();
+    });
+
+    reload.resolve(cancelledVersion(detail));
+    expect(await screen.findByText(/no further actions are available/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Cancel booking' })).toBeNull();
+    expect(dialog).toHaveFocus();
+  });
+
+  it('after a cancellation conflict, stays on the dialog when the terminal booking arrived first', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const { client, detail, request } = await confirmCancellation();
+      // A regular refresh delivers the cancelled booking while the request is still pending.
+      client.getBooking.mockResolvedValue(cancelledVersion(detail));
+      await act(() => vi.advanceTimersByTimeAsync(5_000));
+      expect(await screen.findByText(/no further actions are available/i)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Cancel booking' })).toBeNull();
+
+      request.reject(conflict('INVALID_STATUS_TRANSITION'));
+      expect(await screen.findByRole('alert')).toHaveTextContent('Action not completed');
+      const dialog = screen.getByRole('dialog');
+      await waitFor(() => {
+        expect(dialog).toHaveFocus();
+      });
+      expect(screen.queryByRole('button', { name: 'Cancel booking' })).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('after a 404 during cancellation, keeps focus on the dialog', async () => {
+    const { client, detail, request } = await confirmCancellation();
+    client.getBooking.mockResolvedValue(cancelledVersion(detail));
+    request.reject(new ApiError('http', 'HTTP 404', { status: 404, code: 'BOOKING_NOT_FOUND' }));
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    const dialog = screen.getByRole('dialog');
+    await waitFor(() => {
+      expect(dialog).toHaveFocus();
+    });
+    await screen.findByText(/no further actions are available/i);
+    expect(dialog).toHaveFocus();
+  });
+
+  it('returns focus to the Cancel button when the confirmation is dismissed', async () => {
+    const { user } = renderPanel(makeDetail({ status: 'ASSIGNED', ambulance: summary }));
+    const cancel = await screen.findByRole('button', { name: 'Cancel booking' });
+    await user.click(cancel);
+    await user.click(screen.getByRole('button', { name: 'Keep booking' }));
+    await waitFor(() => {
+      expect(cancel).toHaveFocus();
+    });
   });
 });

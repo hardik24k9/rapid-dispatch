@@ -129,7 +129,7 @@ them that way.
 - **Error responses** use stable codes. Unexpected errors return
   `500 INTERNAL_ERROR` with a generic message; stack traces are never sent to clients.
 - **Dashboard**: patient details are never written to the browser console, `localStorage` or
-  `sessionStorage`.
+  `sessionStorage`. The only value stored in the browser is the light/dark theme preference.
 - Tests assert these rules (API log output in the HTTP and integration tests; the smoke test
   checks the container logs).
 

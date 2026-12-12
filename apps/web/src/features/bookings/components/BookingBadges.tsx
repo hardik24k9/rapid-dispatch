@@ -13,5 +13,9 @@ export function PriorityBadge({ priority }: { priority: BookingPriority }) {
 }
 
 export function StatusBadge({ status }: { status: BookingStatus }) {
-  return <Badge tone={STATUS_TONES[status]}>{STATUS_LABELS[status]}</Badge>;
+  return (
+    <Badge tone={STATUS_TONES[status]} shape="pill">
+      {STATUS_LABELS[status]}
+    </Badge>
+  );
 }

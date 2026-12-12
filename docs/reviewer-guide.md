@@ -12,8 +12,9 @@ docker compose up --build            # PostgreSQL, migrations and seed, API
 npm run dev -w @rapid-dispatch/web   # second terminal
 ```
 
-Open <http://127.0.0.1:5173>. The fleet panel should list 12 ambulances (5 ALS, 7 BLS), all
-available, and the board should be empty: the seed creates ambulances only. Details and
+Open <http://127.0.0.1:5173>. The Ambulances available tile should show 12 / 12 (the Fleet
+view lists them: 5 ALS, 7 BLS), and the board should be empty: the seed creates ambulances
+only. Details and
 alternatives are in the [Operations guide](operations.md).
 
 ## 2. A booking from request to completion
@@ -27,7 +28,8 @@ alternatives are in the [Operations guide](operations.md).
 2. Open the booking from the board. The details panel shows its status history with one
    entry.
 3. Select **Assign nearest ambulance**. A Critical booking receives the nearest available
-   **ALS** ambulance, even if a BLS ambulance is closer. The fleet panel shows it as busy.
+   **ALS** ambulance, even if a BLS ambulance is closer. The Ambulances available tile drops to
+   11 / 12. (**Choose an ambulance** lists the eligible vehicles if you prefer to pick one.)
 4. Select **Mark en route**, **Arrived at pickup**, **Transporting to hospital** and
    **Complete booking** in turn. Only the moves allowed from the current status are offered,
    and each adds a history entry.

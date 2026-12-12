@@ -1,8 +1,69 @@
 @import 'tailwindcss';
 
+/* Dark mode follows the `dark` class on <html>, set before first paint by /theme-init.js. */
+@custom-variant dark (&:where(.dark, .dark *));
+
 @theme {
   --font-sans:
     ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+}
+
+/*
+ * Semantic surface and text colours. Components use these (bg-surface, text-fg-muted, border-line
+ * and so on) instead of fixed greys, so both themes come from one set of class names. Status
+ * colours (critical, urgent, available, ...) keep their hues in both themes and get dark
+ * variants where they are defined.
+ */
+@theme inline {
+  --color-canvas: var(--rd-canvas);
+  --color-surface: var(--rd-surface);
+  --color-surface-muted: var(--rd-surface-muted);
+  --color-surface-strong: var(--rd-surface-strong);
+  --color-field: var(--rd-field);
+  --color-line: var(--rd-line);
+  --color-line-strong: var(--rd-line-strong);
+  --color-fg: var(--rd-fg);
+  --color-fg-muted: var(--rd-fg-muted);
+  --color-fg-subtle: var(--rd-fg-subtle);
+  --color-scrollbar: var(--rd-scrollbar);
+  --color-focus: var(--rd-focus);
+  /* Form field outlines: at least 3:1 against the field and the surface (WCAG 1.4.11). */
+  --color-field-line: var(--rd-field-line);
+}
+
+:root {
+  color-scheme: light;
+  --rd-canvas: var(--color-slate-100);
+  --rd-surface: var(--color-white);
+  --rd-surface-muted: var(--color-slate-50);
+  --rd-surface-strong: var(--color-slate-100);
+  --rd-field: var(--color-white);
+  --rd-line: var(--color-slate-200);
+  --rd-line-strong: var(--color-slate-300);
+  --rd-fg: var(--color-slate-900);
+  --rd-fg-muted: var(--color-slate-600);
+  --rd-fg-subtle: var(--color-slate-500);
+  --rd-scrollbar: var(--color-slate-300);
+  --rd-focus: var(--color-sky-700);
+  --rd-field-line: #7b8aa0;
+}
+
+/* Deep navy layers rather than black; each layer is a step lighter than the one below it. */
+:root.dark {
+  color-scheme: dark;
+  --rd-canvas: #0b1120;
+  --rd-surface: #111a2e;
+  --rd-surface-muted: #0e1628;
+  --rd-surface-strong: #1a2540;
+  --rd-field: #0c1426;
+  --rd-line: #233150;
+  --rd-line-strong: #33456b;
+  --rd-fg: #e7edf7;
+  --rd-fg-muted: #b3c0d6;
+  --rd-fg-subtle: #8da0bf;
+  --rd-scrollbar: #3a4d75;
+  --rd-focus: var(--color-sky-400);
+  --rd-field-line: #5b6f95;
 }
 
 @layer base {
@@ -11,6 +72,73 @@
   }
 
   body {
-    @apply bg-slate-100 text-slate-900 antialiased;
+    @apply bg-canvas text-fg antialiased;
   }
+
+  /* While the theme is being switched, colours cross-fade briefly instead of flashing. */
+  html.theme-switching,
+  html.theme-switching *,
+  html.theme-switching *::before,
+  html.theme-switching *::after {
+    transition:
+      background-color 200ms ease,
+      border-color 200ms ease,
+      color 200ms ease,
+      fill 200ms ease !important;
+  }
+
+  /* Honour the operating system's reduced-motion setting everywhere, including transitions. */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+/*
+ * Subtle but visible scrollbars for the dashboard's own scroll areas (booking rows, the fleet
+ * list and the booking details drawer). A gutter is reserved so rows do not shift when the
+ * scrollbar appears.
+ */
+@utility scroll-area {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-scrollbar) transparent;
+  scrollbar-gutter: stable;
+}
+
+/* Short fade-and-rise used when a view becomes visible (reduced motion turns it off above). */
+@keyframes view-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@utility animate-view-in {
+  animation: view-in 180ms ease-out both;
+}
+
+/* New or updated booking rows: a soft tint that fades out once, without blinking. */
+@keyframes row-highlight {
+  0%,
+  35% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@utility animate-row-highlight {
+  background-color: color-mix(in oklab, var(--color-sky-500) 14%, transparent);
+  animation: row-highlight 2.4s ease-out both;
 }

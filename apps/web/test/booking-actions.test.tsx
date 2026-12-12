@@ -84,18 +84,21 @@ describe('BookingActions', () => {
     expect(onStatusChange).toHaveBeenCalledWith(target);
   });
 
-  it('asks for confirmation before cancelling', async () => {
+  it('asks for confirmation in a dialog before cancelling', async () => {
     const { onStatusChange, user } = renderActions('EN_ROUTE');
-    await user.click(screen.getByRole('button', { name: 'Cancel booking' }));
+    const cancel = screen.getByRole('button', { name: 'Cancel booking' });
+    await user.click(cancel);
     expect(onStatusChange).not.toHaveBeenCalled();
 
-    const confirm = screen.getByRole('group', { name: 'Confirm cancellation' });
-    await user.click(within(confirm).getByRole('button', { name: 'Keep booking' }));
-    expect(screen.queryByRole('group', { name: 'Confirm cancellation' })).not.toBeInTheDocument();
+    const dialog = screen.getByRole('alertdialog', { name: 'Cancel this booking?' });
+    expect(within(dialog).getByRole('button', { name: 'Keep booking' })).toHaveFocus();
+    await user.click(within(dialog).getByRole('button', { name: 'Keep booking' }));
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Cancel booking' }));
     await user.click(screen.getByRole('button', { name: 'Confirm cancellation' }));
     expect(onStatusChange).toHaveBeenCalledWith('CANCELLED');
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
   });
 
   it.each(['COMPLETED', 'CANCELLED'] as const)('offers no actions for a %s booking', (status) => {
