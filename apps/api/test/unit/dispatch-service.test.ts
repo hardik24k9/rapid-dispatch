@@ -1,8 +1,9 @@
-import type { BookingPriority, BookingStatus } from '@rapid-dispatch/contracts';
+import type { BookingPriority, BookingStatus, DomainEvent } from '@rapid-dispatch/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { Repositories } from '../../src/infrastructure/database/repositories.js';
 import type { UnitOfWork } from '../../src/infrastructure/database/unit-of-work.js';
+import type { PostCommitPublisher } from '../../src/infrastructure/queue/post-commit-publisher.js';
 import type {
   LockedAmbulance,
   NearestAmbulance,
@@ -16,6 +17,7 @@ import { DispatchService } from '../../src/modules/dispatch/application/dispatch
 import { AppError } from '../../src/shared/errors/app-error.js';
 
 const BOOKING_ID = '7f9c2f61-7a1d-4bb8-9a51-2f5e8f9c1a00';
+const HISTORY_ENTRY_ID = '2f1c6a3e-5b7d-4c1a-9e2f-0a1b2c3d4e5f';
 const ALS: NearestAmbulance = { id: 'als-1', type: 'ALS', distanceMeters: 2_800 };
 const BLS: NearestAmbulance = { id: 'bls-1', type: 'BLS', distanceMeters: 2_100 };
 
@@ -68,9 +70,18 @@ function fakeDispatch(options: FakeOptions = {}) {
         return Promise.resolve(options.bookingExists === false ? null : lockedBooking);
       }),
       transition: vi.fn(() => Promise.resolve(true)),
-      appendHistory: vi.fn(() => Promise.resolve()),
+      appendHistory: vi.fn(() => Promise.resolve(HISTORY_ENTRY_ID)),
       findDetailById: vi.fn(() =>
-        Promise.resolve({ id: BOOKING_ID } as unknown as BookingDetailRecord),
+        Promise.resolve({
+          id: BOOKING_ID,
+          priority: lockedBooking.priority,
+          ambulance: {
+            id: calls.claimedAmbulance.at(-1) ?? 'none',
+            type: 'ALS',
+            vehicleNumber: 'TS09ZZ0001',
+            callSign: null,
+          },
+        } as unknown as BookingDetailRecord),
       ),
     },
     ambulances: {
@@ -99,9 +110,17 @@ function fakeDispatch(options: FakeOptions = {}) {
     },
   };
   const pauses: number[] = [];
+  const published: DomainEvent[] = [];
+  const events: PostCommitPublisher = {
+    publishCommitted: (event) => {
+      published.push(event);
+      return Promise.resolve();
+    },
+  };
   const service = new DispatchService(
     unitOfWork,
     { now: () => new Date('2026-12-12T09:00:00.000Z') },
+    events,
     {
       sleep: (milliseconds) => {
         pauses.push(milliseconds);
@@ -109,7 +128,7 @@ function fakeDispatch(options: FakeOptions = {}) {
       },
     },
   );
-  return { service, calls, pauses };
+  return { service, calls, pauses, published };
 }
 
 async function failureOf(promise: Promise<unknown>): Promise<AppError> {
@@ -298,5 +317,46 @@ describe('dispatcher-selected ambulance', () => {
     });
     await service.assign(BOOKING_ID, 'als-1');
     expect(calls.nearest).toEqual([]);
+  });
+});
+
+describe('event publishing', () => {
+  it('publishes BOOKING_ASSIGNED once, after the transaction, keyed by the history entry id', async () => {
+    const { service, published, calls } = fakeDispatch({ priority: 'CRITICAL', nearest: [ALS] });
+    await service.assign(BOOKING_ID);
+    expect(calls.transactions).toBe(1);
+    expect(published).toEqual([
+      {
+        type: 'BOOKING_ASSIGNED',
+        eventId: HISTORY_ENTRY_ID,
+        occurredAt: '2026-12-12T09:00:00.000Z',
+        bookingId: BOOKING_ID,
+        bookingStatus: 'ASSIGNED',
+        priority: 'CRITICAL',
+        ambulanceId: 'als-1',
+        ambulanceType: 'ALS',
+        vehicleNumber: 'TS09ZZ0001',
+      },
+    ]);
+  });
+
+  it.each([
+    ['no ambulance is available', { nearest: [null] }],
+    ['the booking does not exist', { bookingExists: false }],
+    ['the booking is not REQUESTED', { status: 'CANCELLED' as const, nearest: [BLS] }],
+  ])('publishes nothing when %s', async (_label, options) => {
+    const { service, published } = fakeDispatch(options);
+    await expect(service.assign(BOOKING_ID)).rejects.toBeInstanceOf(AppError);
+    expect(published).toEqual([]);
+  });
+
+  it('publishes nothing while attempts are contended, and once on the attempt that commits', async () => {
+    const { service, published } = fakeDispatch({
+      priority: 'CRITICAL',
+      nearest: [null, ALS],
+      available: { ALS: true },
+    });
+    await service.assign(BOOKING_ID);
+    expect(published).toHaveLength(1);
   });
 });

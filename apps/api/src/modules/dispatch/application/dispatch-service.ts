@@ -1,7 +1,8 @@
-import { canAssign } from '@rapid-dispatch/contracts';
+import { canAssign, type BookingAssignedEvent } from '@rapid-dispatch/contracts';
 
 import type { Repositories } from '../../../infrastructure/database/repositories.js';
 import type { UnitOfWork } from '../../../infrastructure/database/unit-of-work.js';
+import type { PostCommitPublisher } from '../../../infrastructure/queue/post-commit-publisher.js';
 import type { Clock } from '../../../shared/clock.js';
 import { AppError, ambulanceNotFound, bookingNotFound } from '../../../shared/errors/app-error.js';
 import { isTransientConcurrencyError } from '../../../shared/errors/database-errors.js';
@@ -37,6 +38,13 @@ export const DEFAULT_DISPATCH_OPTIONS: DispatchOptions = {
  * A suitable ambulance exists but another transaction holds it, or a lock wait timed out.
  * The request did not change anything and can be retried.
  */
+/** What a committed assignment needs for its BOOKING_ASSIGNED event. */
+interface CommittedAssignment {
+  detail: BookingDetailRecord;
+  historyEntryId: string;
+  assignedAt: Date;
+}
+
 class DispatchContention extends Error {
   constructor(message: string) {
     super(message);
@@ -56,6 +64,9 @@ class DispatchContention extends Error {
  * never wait on each other in a cycle. The partial unique index on booking.ambulance_id is
  * the final safeguard against one ambulance holding two active bookings.
  *
+ * After a successful commit, a BOOKING_ASSIGNED event is published. Publishing can never undo
+ * or fail the committed assignment.
+ *
  * Contention never changes the outcome rules: a CRITICAL booking is never given a BLS
  * ambulance because an AVAILABLE ALS was momentarily locked. Contended attempts are retried a
  * bounded number of times, each in a fresh transaction, then reported as retryable (409).
@@ -66,6 +77,7 @@ export class DispatchService {
   constructor(
     private readonly unitOfWork: UnitOfWork<Repositories>,
     private readonly clock: Clock,
+    private readonly events: PostCommitPublisher,
     options: Partial<DispatchOptions> = {},
   ) {
     this.options = { ...DEFAULT_DISPATCH_OPTIONS, ...options };
@@ -78,12 +90,15 @@ export class DispatchService {
   async assign(bookingId: string, ambulanceId?: string): Promise<BookingDetailRecord> {
     for (let attempt = 1; ; attempt += 1) {
       try {
-        return await this.unitOfWork.run(
+        const committed = await this.unitOfWork.run(
           (repositories) => this.assignOnce(repositories, bookingId, ambulanceId),
           {
             lockTimeoutMs: this.options.lockTimeoutMs,
           },
         );
+        // Only reached after the transaction has committed.
+        await this.publishAssigned(committed);
+        return committed.detail;
       } catch (error) {
         const retryable = error instanceof DispatchContention || isTransientConcurrencyError(error);
         if (!retryable) {
@@ -97,11 +112,33 @@ export class DispatchService {
     }
   }
 
+  private async publishAssigned({
+    detail,
+    historyEntryId,
+    assignedAt,
+  }: CommittedAssignment): Promise<void> {
+    if (detail.ambulance === null) {
+      return;
+    }
+    const event: BookingAssignedEvent = {
+      type: 'BOOKING_ASSIGNED',
+      eventId: historyEntryId,
+      occurredAt: assignedAt.toISOString(),
+      bookingId: detail.id,
+      bookingStatus: 'ASSIGNED',
+      priority: detail.priority,
+      ambulanceId: detail.ambulance.id,
+      ambulanceType: detail.ambulance.type,
+      vehicleNumber: detail.ambulance.vehicleNumber,
+    };
+    await this.events.publishCommitted(event);
+  }
+
   private async assignOnce(
     repositories: Repositories,
     bookingId: string,
     ambulanceId: string | undefined,
-  ): Promise<BookingDetailRecord> {
+  ): Promise<CommittedAssignment> {
     const { bookings, ambulances } = repositories;
     const now = this.clock.now();
 
@@ -131,8 +168,9 @@ export class DispatchService {
     if (!claimedAmbulance) {
       throw ambulanceNotAvailable();
     }
-    await bookings.appendHistory(bookingId, 'REQUESTED', 'ASSIGNED', now);
-    return requireDetail(await bookings.findDetailById(bookingId));
+    const historyEntryId = await bookings.appendHistory(bookingId, 'REQUESTED', 'ASSIGNED', now);
+    const detail = requireDetail(await bookings.findDetailById(bookingId));
+    return { detail, historyEntryId, assignedAt: now };
   }
 
   /**

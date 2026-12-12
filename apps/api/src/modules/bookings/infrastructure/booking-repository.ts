@@ -68,12 +68,13 @@ export interface BookingRepository {
     data: BookingTransitionData,
     now: Date,
   ): Promise<boolean>;
+  /** Records one transition and returns the new history entry's id. */
   appendHistory(
     bookingId: string,
     fromStatus: BookingStatus | null,
     toStatus: BookingStatus,
     at: Date,
-  ): Promise<void>;
+  ): Promise<string>;
 }
 
 const withAmbulance = {
@@ -158,9 +159,11 @@ export function createBookingRepository(db: DatabaseClient): BookingRepository {
     },
 
     appendHistory: async (bookingId, fromStatus, toStatus, at) => {
-      await db.bookingStatusHistory.create({
+      const entry = await db.bookingStatusHistory.create({
         data: { bookingId, fromStatus, toStatus, changedAt: at },
+        select: { id: true },
       });
+      return entry.id;
     },
   };
 }

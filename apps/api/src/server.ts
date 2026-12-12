@@ -26,14 +26,24 @@ function shutdown(signal: NodeJS.Signals): void {
   }
   shuttingDown = true;
   logger.info({ signal }, 'Shutting down');
+  // 1. Stop accepting HTTP requests and let in-flight ones finish.
   server.close(() => {
+    // 2. Stop the queue (draining running handlers within its timeout), then close the database.
     application
       .close()
-      .then(() => {
+      .then((report) => {
+        logger.info(
+          {
+            succeeded: report.succeeded,
+            failed: report.failed,
+            abandoned: report.abandoned.length,
+          },
+          'Shutdown complete',
+        );
         process.exit(0);
       })
       .catch((error: unknown) => {
-        logger.error({ err: error }, 'Error while closing the database connection');
+        logger.error({ err: error }, 'Error during shutdown');
         process.exit(1);
       });
   });

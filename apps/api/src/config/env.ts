@@ -2,6 +2,8 @@ import { isIPv4 } from 'node:net';
 
 import { z } from 'zod';
 
+import { QUEUE_PROVIDER_KINDS } from '../infrastructure/queue/create-queue-provider.js';
+
 const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'] as const;
 
 /**
@@ -41,6 +43,8 @@ const envSchema = z.object({
   RATE_LIMIT_MAX: z.coerce.number().int().min(1).default(300),
   /** Additional, stricter limit for POST/PATCH requests per client per window. */
   RATE_LIMIT_WRITE_MAX: z.coerce.number().int().min(1).default(60),
+  /** Queue implementation. Only "in-memory" exists; "sqs" is reserved and fails at startup. */
+  QUEUE_PROVIDER: z.enum(QUEUE_PROVIDER_KINDS).default('in-memory'),
 });
 
 export type AppConfig = z.infer<typeof envSchema>;

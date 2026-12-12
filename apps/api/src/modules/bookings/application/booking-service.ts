@@ -2,6 +2,7 @@ import {
   BOOKING_STATUSES,
   canApplyStatusUpdate,
   getStatusUpdateOptions,
+  type BookingCompletedEvent,
   type BookingStatus,
   type CreateBookingRequest,
   type ListBookingsQuery,
@@ -11,6 +12,7 @@ import {
 
 import type { Repositories } from '../../../infrastructure/database/repositories.js';
 import type { UnitOfWork } from '../../../infrastructure/database/unit-of-work.js';
+import type { PostCommitPublisher } from '../../../infrastructure/queue/post-commit-publisher.js';
 import type { Clock } from '../../../shared/clock.js';
 import { AppError, bookingNotFound } from '../../../shared/errors/app-error.js';
 import type {
@@ -42,6 +44,7 @@ export class BookingService {
   constructor(
     private readonly unitOfWork: UnitOfWork<Repositories>,
     private readonly clock: Clock,
+    private readonly events: PostCommitPublisher,
     private readonly options: BookingServiceOptions = { lockTimeoutMs: 2_000 },
   ) {}
 
@@ -77,12 +80,12 @@ export class BookingService {
 
   /**
    * Applies a status change allowed by the booking lifecycle. Completion and cancellation
-   * release the assigned ambulance. The booking row is locked first and the ambulance second,
+   * release the assigned ambulance. After a completion commits, BOOKING_COMPLETED is published. The booking row is locked first and the ambulance second,
    * the same order assignment uses, and booking, ambulance and history change together.
    */
-  updateStatus(id: string, target: StatusUpdateTarget): Promise<BookingDetailRecord> {
+  async updateStatus(id: string, target: StatusUpdateTarget): Promise<BookingDetailRecord> {
     const now = this.clock.now();
-    return this.unitOfWork.run(
+    const committed = await this.unitOfWork.run(
       async ({ bookings, ambulances }) => {
         const booking = await bookings.lockForUpdate(id);
         if (booking === null) {
@@ -115,11 +118,27 @@ export class BookingService {
         if ((target === 'COMPLETED' || target === 'CANCELLED') && booking.ambulanceId !== null) {
           await ambulances.markAvailable(booking.ambulanceId, now);
         }
-        await bookings.appendHistory(id, booking.status, target, now);
-        return requireDetail(await bookings.findDetailById(id));
+        const historyEntryId = await bookings.appendHistory(id, booking.status, target, now);
+        return { detail: requireDetail(await bookings.findDetailById(id)), historyEntryId };
       },
       { lockTimeoutMs: this.options.lockTimeoutMs },
     );
+
+    // Only reached after the transaction has committed.
+    const { detail, historyEntryId } = committed;
+    if (target === 'COMPLETED' && detail.ambulanceId !== null) {
+      const event: BookingCompletedEvent = {
+        type: 'BOOKING_COMPLETED',
+        eventId: historyEntryId,
+        occurredAt: now.toISOString(),
+        bookingId: detail.id,
+        bookingStatus: 'COMPLETED',
+        priority: detail.priority,
+        ambulanceId: detail.ambulanceId,
+      };
+      await this.events.publishCommitted(event);
+    }
+    return detail;
   }
 }
 

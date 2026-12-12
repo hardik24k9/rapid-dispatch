@@ -1,5 +1,5 @@
-import type { DestinationStream } from 'pino';
 import type { Express } from 'express';
+import type { DestinationStream } from 'pino';
 
 import { createApp } from './app.js';
 import type { AppConfig } from './config/env.js';
@@ -10,6 +10,10 @@ import {
   createPrismaUnitOfWork,
   type DatabaseClient,
 } from './infrastructure/database/unit-of-work.js';
+import { createQueueProvider } from './infrastructure/queue/create-queue-provider.js';
+import type { InMemoryQueueOptions } from './infrastructure/queue/in-memory-queue-provider.js';
+import { createPostCommitPublisher } from './infrastructure/queue/post-commit-publisher.js';
+import type { QueueProvider, ShutdownReport } from './infrastructure/queue/queue-provider.js';
 import { AmbulanceService } from './modules/ambulances/ambulance-service.js';
 import { BookingService } from './modules/bookings/application/booking-service.js';
 import {
@@ -17,6 +21,11 @@ import {
   DispatchService,
   type DispatchOptions,
 } from './modules/dispatch/application/dispatch-service.js';
+import { NotificationConsumer } from './modules/notifications/notification-consumer.js';
+import {
+  DevelopmentNotificationProvider,
+  type NotificationProvider,
+} from './modules/notifications/notification-provider.js';
 import { systemClock, type Clock } from './shared/clock.js';
 import { createLogger, type Logger } from './shared/logging/logger.js';
 
@@ -27,13 +36,23 @@ export interface ApplicationOptions {
   createRepositories?: (db: DatabaseClient) => Repositories;
   /** Overrides retry and lock-wait settings for assignment. Used by tests. */
   dispatch?: Partial<DispatchOptions>;
+  /** Overrides in-memory queue settings. Used by tests. */
+  queue?: Partial<InMemoryQueueOptions>;
+  /** Replaces the development notification provider. Used by tests. */
+  notificationProvider?: NotificationProvider;
 }
 
 export interface Application {
   app: Express;
   prisma: PrismaClient;
   logger: Logger;
-  close(): Promise<void>;
+  queue: QueueProvider;
+  notificationProvider: NotificationProvider;
+  /**
+   * Graceful shutdown: the queue stops accepting events and drains running handlers within its
+   * timeout, then the database connection closes. Undelivered events are reported, not hidden.
+   */
+  close(): Promise<ShutdownReport>;
 }
 
 /** Wires configuration, infrastructure, services and HTTP together. The only place that does. */
@@ -42,21 +61,36 @@ export function createApplication(
   options: ApplicationOptions = {},
 ): Application {
   const logger = createLogger(config.LOG_LEVEL, options.logDestination);
-  const prisma = createPrismaClient(config.DATABASE_URL);
   const clock = options.clock ?? systemClock;
+
+  // Created first, so an unsupported QUEUE_PROVIDER stops startup before anything else opens.
+  const queue = createQueueProvider(config.QUEUE_PROVIDER, {
+    clock,
+    logger,
+    ...(options.queue === undefined ? {} : { inMemory: options.queue }),
+  });
+  const notificationProvider =
+    options.notificationProvider ?? new DevelopmentNotificationProvider(logger);
+  new NotificationConsumer(notificationProvider, logger).register(queue);
+  queue.start().catch((error: unknown) => {
+    logger.error({ err: error }, 'Queue failed to start');
+  });
+
+  const prisma = createPrismaClient(config.DATABASE_URL);
   const unitOfWork = createPrismaUnitOfWork(
     prisma,
     options.createRepositories ?? createRepositories,
   );
+  const events = createPostCommitPublisher(queue, logger);
 
   const app = createApp({
     config,
     logger,
     services: {
-      bookings: new BookingService(unitOfWork, clock, {
+      bookings: new BookingService(unitOfWork, clock, events, {
         lockTimeoutMs: options.dispatch?.lockTimeoutMs ?? DEFAULT_DISPATCH_OPTIONS.lockTimeoutMs,
       }),
-      dispatch: new DispatchService(unitOfWork, clock, options.dispatch),
+      dispatch: new DispatchService(unitOfWork, clock, events, options.dispatch),
       ambulances: new AmbulanceService(unitOfWork),
     },
   });
@@ -65,6 +99,12 @@ export function createApplication(
     app,
     prisma,
     logger,
-    close: () => prisma.$disconnect(),
+    queue,
+    notificationProvider,
+    close: async () => {
+      const report = await queue.stop();
+      await prisma.$disconnect();
+      return report;
+    },
   };
 }
