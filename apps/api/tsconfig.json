@@ -7,5 +7,12 @@
     "types": ["node"],
     "noEmit": true
   },
-  "include": ["src", "test", "prisma", "prisma.config.ts", "vitest.config.ts"]
+  "include": [
+    "src",
+    "test",
+    "prisma",
+    "prisma.config.ts",
+    "vitest.config.ts",
+    "vitest.unit.config.ts"
+  ]
 }

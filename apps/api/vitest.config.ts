@@ -23,8 +23,15 @@ export default defineConfig({
     include: ['test/integration/**/*.test.ts'],
     environment: 'node',
     globalSetup: ['test/integration/support/global-setup.ts'],
-    // Test files share one database, so they run one at a time.
+    // Every file uses the same rapid_dispatch_test database and truncates its tables, so
+    // nothing may run concurrently:
+    //  - one worker, one file at a time, and tests inside a file never run concurrently;
+    //  - each file also holds a PostgreSQL advisory lock for its whole run, which keeps
+    //    separate test processes (two terminals, an editor plus the CLI) from overlapping.
     fileParallelism: false,
+    maxWorkers: 1,
+    sequence: { concurrent: false },
+    setupFiles: ['test/integration/support/serialize-test-files.ts'],
     testTimeout: 20_000,
     hookTimeout: 120_000,
   },

@@ -64,3 +64,29 @@ export function createTestPool(): pg.Pool {
 export async function truncateAllTables(pool: pg.Pool): Promise<void> {
   await pool.query('TRUNCATE TABLE booking_status_history, booking, ambulance');
 }
+
+/** Arbitrary but fixed key for the advisory lock that serialises integration test files. */
+export const INTEGRATION_TEST_LOCK_KEY = 'rapid-dispatch:integration-tests';
+
+/**
+ * Holds a session-level PostgreSQL advisory lock on the test database until the returned
+ * function is called. Every integration test file takes it for its whole run, so files never
+ * overlap, even when two test runs are started in separate processes at the same time.
+ */
+export async function acquireIntegrationTestLock(): Promise<() => Promise<void>> {
+  const client = new pg.Client({ connectionString: getTestDatabaseUrl() });
+  await client.connect();
+  try {
+    await client.query('SELECT pg_advisory_lock(hashtext($1))', [INTEGRATION_TEST_LOCK_KEY]);
+  } catch (error) {
+    await client.end();
+    throw error;
+  }
+  return async () => {
+    try {
+      await client.query('SELECT pg_advisory_unlock(hashtext($1))', [INTEGRATION_TEST_LOCK_KEY]);
+    } finally {
+      await client.end();
+    }
+  };
+}
