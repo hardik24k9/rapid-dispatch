@@ -322,8 +322,48 @@ describe('API_HOST in container mode', () => {
 
 describe('container detection', () => {
   it('recognises Docker and Podman containers by their marker files', () => {
-    expect(detectRuntimeEnvironment((path) => path === '/.dockerenv')).toEqual(IN_CONTAINER);
-    expect(detectRuntimeEnvironment((path) => path === '/run/.containerenv')).toEqual(IN_CONTAINER);
-    expect(detectRuntimeEnvironment(() => false)).toEqual(ON_HOST);
+    expect(detectRuntimeEnvironment((path) => path === '/.dockerenv', {})).toEqual(IN_CONTAINER);
+    expect(detectRuntimeEnvironment((path) => path === '/run/.containerenv', {})).toEqual(
+      IN_CONTAINER,
+    );
+    expect(detectRuntimeEnvironment(() => false, {})).toEqual(ON_HOST);
+  });
+
+  it('recognises Render runtime by RENDER=true without container marker files', () => {
+    expect(detectRuntimeEnvironment(() => false, { RENDER: 'true' })).toEqual(IN_CONTAINER);
+  });
+
+  it.each(['TRUE', 'True', '1', 'yes', 'on', 'false', ' true', 'true ', ''])(
+    'does not treat RENDER=%j as a supported runtime',
+    (value) => {
+      expect(detectRuntimeEnvironment(() => false, { RENDER: value })).toEqual(ON_HOST);
+    },
+  );
+
+  it('accepts API_HOST=0.0.0.0 on Render when API_CONTAINER_MODE=true', () => {
+    const config = loadConfig(
+      {
+        DATABASE_URL,
+        RENDER: 'true',
+        API_CONTAINER_MODE: 'true',
+        API_HOST: '0.0.0.0',
+      },
+      detectRuntimeEnvironment(() => false, { RENDER: 'true' }),
+    );
+    expect(config.API_HOST).toBe('0.0.0.0');
+    expect(config.API_CONTAINER_MODE).toBe(true);
+  });
+
+  it('still rejects wildcard binding on Render without explicit container mode', () => {
+    const renderRuntime = detectRuntimeEnvironment(() => false, { RENDER: 'true' });
+    expect(() =>
+      loadConfig({ DATABASE_URL, RENDER: 'true', API_HOST: '0.0.0.0' }, renderRuntime),
+    ).toThrow('Invalid configuration for: API_HOST');
+    expect(() =>
+      loadConfig(
+        { DATABASE_URL, RENDER: 'true', API_CONTAINER_MODE: 'false', API_HOST: '0.0.0.0' },
+        renderRuntime,
+      ),
+    ).toThrow('Invalid configuration for: API_HOST');
   });
 });

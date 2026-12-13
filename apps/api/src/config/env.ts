@@ -31,11 +31,18 @@ export interface RuntimeEnvironment {
   isContainer: boolean;
 }
 
-/** Docker creates /.dockerenv in every container; Podman creates /run/.containerenv. */
+/**
+ * Docker creates /.dockerenv in every container; Podman creates /run/.containerenv.
+ * Render sets RENDER=true for hosted services, including Docker services.
+ */
 export function detectRuntimeEnvironment(
   fileExists: (path: string) => boolean = existsSync,
+  source: NodeJS.ProcessEnv = process.env,
 ): RuntimeEnvironment {
-  return { isContainer: fileExists('/.dockerenv') || fileExists('/run/.containerenv') };
+  return {
+    isContainer:
+      fileExists('/.dockerenv') || fileExists('/run/.containerenv') || source['RENDER'] === 'true',
+  };
 }
 
 const envSchema = z.object({
@@ -107,7 +114,7 @@ export type AppConfig = z.output<typeof envSchema>;
  */
 export function loadConfig(
   source: NodeJS.ProcessEnv = process.env,
-  runtime: RuntimeEnvironment = detectRuntimeEnvironment(),
+  runtime: RuntimeEnvironment = detectRuntimeEnvironment(existsSync, source),
 ): AppConfig {
   const configSource = {
     ...source,
