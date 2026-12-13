@@ -109,7 +109,11 @@ export function loadConfig(
   source: NodeJS.ProcessEnv = process.env,
   runtime: RuntimeEnvironment = detectRuntimeEnvironment(),
 ): AppConfig {
-  const result = configSchema(runtime).safeParse(source);
+  const configSource = {
+    ...source,
+    API_PORT: source['API_PORT'] ?? source['PORT'],
+  };
+  const result = configSchema(runtime).safeParse(configSource);
   if (!result.success) {
     const variables = [...new Set(result.error.issues.map((issue) => String(issue.path[0])))];
     throw new Error(`Invalid configuration for: ${variables.join(', ')}`);

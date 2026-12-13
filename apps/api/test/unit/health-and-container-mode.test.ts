@@ -216,6 +216,21 @@ describe('database readiness check', () => {
   });
 });
 
+describe('API_PORT', () => {
+  it('uses PORT when API_PORT is not supplied', () => {
+    expect(loadConfig({ DATABASE_URL, PORT: '10000' }, ON_HOST).API_PORT).toBe(10000);
+  });
+
+  it('prefers explicit API_PORT over PORT', () => {
+    expect(loadConfig({ DATABASE_URL, API_PORT: '3000', PORT: '10000' }, ON_HOST).API_PORT).toBe(
+      3000,
+    );
+  });
+
+  it('defaults to 3000 when neither port is supplied', () => {
+    expect(loadConfig({ DATABASE_URL }, ON_HOST).API_PORT).toBe(3000);
+  });
+});
 describe('API_HOST outside container mode (host development)', () => {
   it.each(['127.0.0.1', 'localhost', '::1'])('still accepts the loopback address %s', (host) => {
     const config = loadConfig({ DATABASE_URL, API_HOST: host }, ON_HOST);
