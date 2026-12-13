@@ -1,6 +1,8 @@
 # API reference
 
-The API is a JSON HTTP API with no authentication. It listens on loopback only.
+The API is a JSON HTTP API. When run directly on the host, it binds to
+`127.0.0.1` by default. Under Docker Compose, it binds to the container
+interface, while the host-published port is restricted to `127.0.0.1`.
 
 - **Base URL**: `http://127.0.0.1:3000` (Docker Compose or `npm run dev -w @rapid-dispatch/api`).
   The dashboard calls the same endpoints through Vite at `/api/...`, for example

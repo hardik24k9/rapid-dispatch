@@ -38,16 +38,6 @@ guarantees:
 When two dispatchers act on the same booking or ambulance at once, the loser receives a clear
 conflict message and the dashboard reloads the latest state.
 
-## Screenshots
-
-Screenshots are not yet included in the repository.
-
-| View                                                  | Status                                |
-| ----------------------------------------------------- | ------------------------------------- |
-| Dispatcher dashboard (board, new booking form, fleet) | _Placeholder: screenshot to be added_ |
-| Booking details with status history                   | _Placeholder: screenshot to be added_ |
-| Mobile layout                                         | _Placeholder: screenshot to be added_ |
-
 ## Architecture at a glance
 
 ```mermaid
@@ -112,6 +102,8 @@ docker compose up --build
 # 4. In a second terminal, start the dashboard.
 npm run dev -w @rapid-dispatch/web
 ```
+
+**Windows:** PowerShell supports the Quick Start commands. Run the Bash smoke-test scripts in Git Bash or WSL.
 
 Open <http://127.0.0.1:5173>. The API is also reachable directly at
 <http://127.0.0.1:3000> (for example `curl http://127.0.0.1:3000/health`).
@@ -209,6 +201,8 @@ Content-Security-Policy. See [Security and limitations](docs/security.md).
   shared deployment.
 
 ## Documentation
+
+- [AI usage](AI_USAGE.md): disclosure of AI-assisted development.
 
 - [Architecture](docs/architecture.md): components, booking lifecycle, assignment and locking,
   events and notifications, health checks.
